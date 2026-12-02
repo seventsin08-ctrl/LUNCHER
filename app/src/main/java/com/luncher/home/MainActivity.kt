@@ -513,7 +513,7 @@ class MainActivity : Activity() {
             Gilbert.held.remove(pkg); refreshHeld()
         }
         // The tools live in the island: hidden around the camera, tap it to open them.
-        island.idleTools = if (settings.islandTools && settings.islandStyle != "lens") ({ idleTools() }) else null
+        island.idleTools = if (settings.islandTools) ({ idleTools() }) else null
         island.quickActions = null // only one tools bar (ToolsBar) — none inside the island
         island.allow = { id ->
             settings.islandAllows(when {
@@ -674,6 +674,17 @@ class MainActivity : Activity() {
             settings.islandLocked = true
             settings.islandOnCamera = true
             prefs.edit().putBoolean("mig_192_island_lens", true).apply()
+        }
+        // 193: the lock stays available but starts off, so you can move the island; the tools come back.
+        if (!prefs.getBoolean("mig_193_unlock", false)) {
+            settings.islandLocked = false
+            settings.islandTools = true
+            prefs.edit().putBoolean("mig_193_unlock", true).apply()
+            // A one-time tip in the island itself.
+            root.postDelayed({
+                if (::island.isInitialized) island.flash(IslandActivity("tip193", null, R.drawable.ic_qa_timer, Color.WHITE,
+                    "Tap for Music, Timer & more", "Hold and drag to move", "", false, 0xFF0A84FF.toInt()), 5000)
+            }, 2500)
         }
         registerReceivers()
         if (intent?.getBooleanExtra("island_demo", false) == true) root.postDelayed({ islandDemo.show() }, 600)
@@ -1173,7 +1184,7 @@ class MainActivity : Activity() {
             island.faceOn = settings.islandFace
             overlayIsland?.faceOn = settings.islandFace
             island.configureFace(settings)
-            island.idleTools = if (settings.islandTools && settings.islandStyle != "lens") ({ idleTools() }) else null
+            island.idleTools = if (settings.islandTools) ({ idleTools() }) else null
             root.post { setupTapZone() }
             overlayIsland?.idleTools = island.idleTools
             applyIslandLook()
@@ -1482,18 +1493,9 @@ class MainActivity : Activity() {
     private fun idleTools(): List<QuickAction> {
         val am = getSystemService(android.media.AudioManager::class.java)
         val list = ArrayList<QuickAction>()
-        list += QuickAction(R.drawable.ic_cc_flashlight, "Flashlight", { torchOn }) { setTorch(!torchOn) }
-        list += QuickAction(R.drawable.ic_cc_sun, "Brightness", { false }) { cycleBrightness() }
-        list += QuickAction(R.drawable.ic_cc_camera, "Camera", { false }) {
-            val ok = runCatching { startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }.isSuccess ||
-                runCatching { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)) }.isSuccess
-            if (!ok) toast("No camera app found")
-        }
-        list += QuickAction(R.drawable.ic_cc_bell_off, "Silent", { am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL }) {
-            runCatching {
-                am.ringerMode = if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL)
-                    android.media.AudioManager.RINGER_MODE_VIBRATE else android.media.AudioManager.RINGER_MODE_NORMAL
-            }
+        // Music first: opens the player in the island when something is playing, else your music app.
+        list += QuickAction(R.drawable.ic_music, "Music", { mediaController?.playbackState?.state == PlaybackState.STATE_PLAYING }) {
+            if (!(::island.isInitialized && island.hasMedia() && island.openMedia())) openMusicApp()
         }
         list += QuickAction(R.drawable.ic_qa_timer, "Timer", { TimerState.running }) {
             if (::island.isInitialized) island.collapse()
@@ -1506,13 +1508,26 @@ class MainActivity : Activity() {
             if (::island.isInitialized) island.collapse()
             root.postDelayed({ showTasksPanel() }, 160)
         }
-        list += QuickAction(R.drawable.ic_cc_game, "Game Mode", { settings.gameMode }) { toggleGameMode() }
-        list += QuickAction(R.drawable.ic_cc_lock, "Lock Screen", { false }) {
-            lockScreen()
-        }
+        list += QuickAction(R.drawable.ic_cc_flashlight, "Flashlight", { torchOn }) { setTorch(!torchOn) }
         list += QuickAction(R.drawable.ic_set_gear, "Settings", { false }) {
             // The launcher's own settings (classic design).
             root.postDelayed({ runCatching { startActivity(Intent(this, SettingsActivity::class.java)) } }, 180)
+        }
+        list += QuickAction(R.drawable.ic_cc_sun, "Brightness", { false }) { cycleBrightness() }
+        list += QuickAction(R.drawable.ic_cc_camera, "Camera", { false }) {
+            val ok = runCatching { startActivity(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA)) }.isSuccess ||
+                runCatching { startActivity(Intent(android.provider.MediaStore.ACTION_IMAGE_CAPTURE)) }.isSuccess
+            if (!ok) toast("No camera app found")
+        }
+        list += QuickAction(R.drawable.ic_cc_bell_off, "Silent", { am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL }) {
+            runCatching {
+                am.ringerMode = if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL)
+                    android.media.AudioManager.RINGER_MODE_VIBRATE else android.media.AudioManager.RINGER_MODE_NORMAL
+            }
+        }
+        list += QuickAction(R.drawable.ic_cc_game, "Game Mode", { settings.gameMode }) { toggleGameMode() }
+        list += QuickAction(R.drawable.ic_cc_lock, "Lock Screen", { false }) {
+            lockScreen()
         }
         return list
     }

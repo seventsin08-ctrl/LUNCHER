@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        193 to listOf("👆 Tap the Lens island for your tools: Music (opens the player in the island), Timer, Stopwatch, Tasks, Flashlight, Settings and more — they fold back into the lens after a few seconds",
+            "🎵 Music stays in the island: when something plays the lens grows into the music pill; hold it for the full player",
+            "✋ Moving is back: hold the island and drag it. Lock Position is still in Settings › Dynamic Island if you want it fixed",
+            "📐 The tools row only shows as many tools as fit your screen, so none get cut off"),
         192 to listOf("🔒 Lock Position: the Dynamic Island stays exactly where it is — holding it no longer moves it, on the Home Screen or over apps (it's on; turn it off in Settings › Dynamic Island to move it)",
             "🫧 New Lens style: a small round liquid-glass island around the front camera, with a soft highlight and a rainbow rim. It grows into a pill for music, timers and calls, then shrinks back",
             "🟠🟢 Privacy dots like iPhone: orange while any app uses the microphone, green while any app uses a camera",

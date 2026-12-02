@@ -837,11 +837,16 @@ class DynamicIsland(
     private fun idleW() = when {
         toolsOn && toolsOpen -> dp(16) + toolCount * dp(34)
         faceOn -> dp(faceSize)           // a round island with Gilbert
+        style == "lens" -> dp(36)        // the small round glass lens around the camera (tap it for the tools)
         toolsOn -> camera?.let { maxOf(dp(46), it.width() + dp(22)) } ?: dp(48)   // tucked around the front camera
-        style == "lens" -> dp(36)        // the small round glass lens around the camera
         else -> dp(118)
     }
-    private fun idleH() = if (faceOn && !(toolsOn && toolsOpen)) dp(faceSize) else if (toolsOn && !toolsOpen) camera?.let { maxOf(dp(32), it.height() + dp(14)) } ?: dp(36) else dp(36)
+    private fun idleH() = when {
+        faceOn && !(toolsOn && toolsOpen) -> dp(faceSize)
+        style == "lens" -> dp(36)   // round lens closed, and the same height for the open tools row
+        toolsOn && !toolsOpen -> camera?.let { maxOf(dp(32), it.height() + dp(14)) } ?: dp(36)
+        else -> dp(36)
+    }
 
     /**
      * A bigger invisible tap area around and below the camera pill: the status bar takes taps
@@ -883,6 +888,21 @@ class DynamicIsland(
         hotspot.translationY = (cam.top - dp(10)) - (loc[1] + topMargin).toFloat() + hotDy
         pill.animate().translationX(cam.exactCenterX() - cx).translationY(cam.exactCenterY() - cy)
             .setDuration((280 * Motion.scale).toLong()).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+    }
+
+    /** True while music (or other media) is in the island. */
+    fun hasMedia() = visibleList().any { it.media != null }
+
+    /** Close the tools and open the music player (the full panel) in the island. */
+    fun openMedia(): Boolean {
+        if (toolsOpen) { toolsOpen = false; pill.removeCallbacks(closeTools) }
+        val list = visibleList()
+        val i = list.indexOfFirst { it.media != null }
+        if (i < 0) { refresh(); return false }
+        index = i
+        refresh()
+        pill.postDelayed({ expand() }, 120)
+        return true
     }
 
     /** Tools open from the little island around the camera, and tuck back after a few seconds. */
@@ -989,7 +1009,9 @@ class DynamicIsland(
             return
         }
         toolsMode = true
-        val list = idleTools?.invoke().orEmpty()
+        // As many tools as fit across the screen (the first ones matter most: Music, Flashlight, Timer…).
+        val fit = ((screenW() - dp(40)) / dp(34)).coerceAtLeast(3)
+        val list = idleTools?.invoke().orEmpty().take(fit)
         toolCount = list.size
         toolsRow.removeAllViews()
         for (q in list) {
