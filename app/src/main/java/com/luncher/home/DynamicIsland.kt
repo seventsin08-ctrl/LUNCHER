@@ -565,7 +565,7 @@ class DynamicIsland(
                 "outline" -> { setColor(Color.BLACK); setStroke(maxOf(2, dp(2)), ThemeEngine.alpha(ThemeEngine.accent, 220)) }
                 "color" -> setColor(IconFactory.blend(Color.BLACK, ThemeEngine.accent, 0.38f))
                 // Lens: deep glass, almost black in the middle so the camera disappears into it.
-                "lens" -> { setColor(Color.argb(if (expanded) 250 else 235, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
+                "lens" -> { setColor(Color.argb(if (expanded) 252 else 245, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
                 else -> setColor(Color.BLACK)
             }
         }
@@ -1431,6 +1431,9 @@ class DynamicIsland(
 
     /** Re-measure the open island after its contents changed. */
     private fun relayoutExpanded() {
+        // Only while it's open: a late lyrics/layout update after closing used to blow the closed
+        // island back up to the player's size (a big empty box with just the lyric line in it).
+        if (!expanded || quickMode) return
         val a = current() ?: return
         expandedView.measure(View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))

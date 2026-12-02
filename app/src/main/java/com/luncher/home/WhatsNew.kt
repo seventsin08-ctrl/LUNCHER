@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        198 to listOf("🏝 Fixed the big empty island box that stayed on screen with only a lyric line after closing the music player",
+            "👟 New Steps panel: a green progress ring to 10,000 steps, calories and distance, and the last 7 days as bars with day letters",
+            "📅 Calendar panel tidied: today is a true red circle (no more stretched oval), taller rows, past days and weekends softened, and an events chip"),
         197 to listOf("🏝 The Dynamic Island now shows over every app automatically: music player, timers, notifications and the lens, all at the top while you use other apps",
             "🔁 If Android ever drops the floating island while you're in an app (or you've just allowed the permission), it comes back by itself within a few seconds",
             "🔓 If Android hasn't allowed the launcher to \"Display over other apps\" yet, the launcher now asks you (once a day) instead of silently not showing it"),

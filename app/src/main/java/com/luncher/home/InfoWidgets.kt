@@ -278,6 +278,89 @@ object InfoViews {
         return col
     }
 
+    /** Daily goal used by the island's steps ring. */
+    const val STEP_GOAL = 10_000
+
+    /**
+     * Steps in the Dynamic Island: a green progress ring to the daily goal with the count inside,
+     * calories and distance, and the last 7 days as bars with day letters (today highlighted).
+     */
+    fun stepsIsland(act: Activity): View {
+        val steps = InfoData.stepsToday
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val ringBox = FrameLayout(act)
+        ringBox.addView(StepRing(act, if (steps > 0) steps / STEP_GOAL.toFloat() else 0f), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        ringBox.addView(TextView(act).apply {
+            text = "👟"; textSize = 18f; gravity = Gravity.CENTER
+        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        row.addView(ringBox, LinearLayout.LayoutParams(dp(act, 56f), dp(act, 56f)))
+        val texts = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(act, 12f), 0, dp(act, 8f), 0) }
+        if (steps < 0) {
+            texts.addView(label(act, "Steps", 17f, Color.WHITE, true))
+            texts.addView(label(act, "Allow Physical activity to count steps", 11f, 0x99FFFFFF.toInt()))
+        } else {
+            texts.addView(label(act, String.format(Locale.getDefault(), "%,d", steps), 24f, 0xFF30D158.toInt(), true))
+            texts.addView(label(act, String.format(Locale.getDefault(), "of %,d steps", STEP_GOAL), 11f, 0x99FFFFFF.toInt(), true))
+            texts.addView(label(act, String.format(Locale.getDefault(), "🔥 %.0f kcal   📍 %.2f km", InfoData.calories(), steps * 0.000762), 11f, 0xCCFFFFFF.toInt(), true)
+                .apply { setPadding(0, dp(act, 3f), 0, 0) })
+        }
+        row.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        row.addView(WeekBars(act, InfoData.stepHistory(act)), LinearLayout.LayoutParams(dp(act, 120f), dp(act, 56f)))
+        return row
+    }
+
+    private class StepRing(ctx: Context, val progress: Float) : View(ctx) {
+        private val d = ctx.resources.displayMetrics.density
+        private val track = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = 0x3330D158; strokeCap = Paint.Cap.ROUND }
+        private val arc = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        override fun onDraw(c: Canvas) {
+            val sw = 5f * d
+            track.strokeWidth = sw; arc.strokeWidth = sw
+            val r = RectF(sw, sw, width - sw, height - sw)
+            c.drawOval(r, track)
+            val p = progress.coerceIn(0f, 1f)
+            if (p > 0f) {
+                arc.shader = android.graphics.SweepGradient(width / 2f, height / 2f,
+                    intArrayOf(0xFF1E9E48.toInt(), 0xFF6CF08E.toInt(), 0xFF1E9E48.toInt()), null)
+                c.save(); c.rotate(-90f, width / 2f, height / 2f)
+                c.drawArc(r, 0f, 360f * maxOf(p, 0.02f), false, arc)
+                c.restore()
+            }
+        }
+    }
+
+    /** Last 7 days of steps: slim rounded bars with day letters, today bright green. */
+    private class WeekBars(ctx: Context, val values: List<Int>) : View(ctx) {
+        private val d = ctx.resources.displayMetrics.density
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        override fun onDraw(c: Canvas) {
+            val v = (List(7) { 0 } + values).takeLast(7)
+            val max = (v.maxOrNull() ?: 0).coerceAtLeast(STEP_GOAL / 2)
+            val labelH = 12f * d
+            val chartH = height - labelH - 2f * d
+            val slot = width / 7f
+            val bw = minOf(slot * 0.45f, 7f * d)
+            t.textSize = 9f * d
+            val cal = Calendar.getInstance()
+            for ((i, x) in v.withIndex()) {
+                val cx = slot * i + slot / 2f
+                // Track, then the value on top.
+                p.color = 0x1FFFFFFF
+                c.drawRoundRect(RectF(cx - bw / 2, 0f, cx + bw / 2, chartH), bw / 2, bw / 2, p)
+                val h = (chartH * (x.toFloat() / max)).coerceIn(if (x > 0) bw else 0f, chartH)
+                if (h > 0f) {
+                    p.color = if (i == v.lastIndex) 0xFF30D158.toInt() else 0x9930D158.toInt()
+                    c.drawRoundRect(RectF(cx - bw / 2, chartH - h, cx + bw / 2, chartH), bw / 2, bw / 2, p)
+                }
+                val day = (cal.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, i - 6) }
+                val letter = java.text.SimpleDateFormat("EEEEE", Locale.getDefault()).format(day.time)
+                t.color = if (i == v.lastIndex) Color.WHITE else 0x80FFFFFF.toInt()
+                c.drawText(letter, cx, height - 2f * d, t)
+            }
+        }
+    }
+
     private class BarsChart(ctx: Context, val values: List<Int>) : View(ctx) {
         private val p = Paint(Paint.ANTI_ALIAS_FLAG)
         override fun onDraw(c: Canvas) {
@@ -343,9 +426,14 @@ object InfoViews {
         val today = cal.get(Calendar.DAY_OF_MONTH)
         val month = java.text.SimpleDateFormat("MMMM", Locale.getDefault()).format(cal.time)
         val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
-        head.addView(label(act, month, 14f, Color.WHITE, true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        if (events >= 0) head.addView(label(act, if (events == 1) "1 event today" else "$events events today", 12f, 0xFFFF453A.toInt(), true))
-        col.addView(head)
+        head.gravity = Gravity.CENTER_VERTICAL
+        head.addView(label(act, month, 17f, Color.WHITE, true))
+        head.addView(label(act, "  ${cal.get(Calendar.YEAR)}", 17f, 0xFFFF453A.toInt(), true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        if (events >= 0) head.addView(label(act, if (events == 1) "1 event" else "$events events", 12f, Color.WHITE, true).apply {
+            setPadding(dp(act, 10f), dp(act, 4f), dp(act, 10f), dp(act, 4f))
+            background = GradientDrawable().apply { cornerRadius = dp(act, 12f).toFloat(); setColor(if (events > 0) 0xFFFF3B30.toInt() else 0x33FFFFFF) }
+        })
+        col.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(act, 4f) })
         val c2 = cal.clone() as Calendar; c2.set(Calendar.DAY_OF_MONTH, 1)
         val lead = (c2.get(Calendar.DAY_OF_WEEK) - c2.firstDayOfWeek + 7) % 7
         val days = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -355,12 +443,22 @@ object InfoViews {
             android.widget.GridLayout.LayoutParams().apply { width = 0; columnSpec = android.widget.GridLayout.spec(i % 7, 1f) })
         for (i in 0 until lead + days) {
             val d = i - lead + 1
-            val tv = label(act, if (d >= 1) "$d" else "", 11f, Color.WHITE, d == today).apply {
+            val col0 = (i % 7 + c2.firstDayOfWeek - 1) % 7   // 0 = Sunday
+            val weekend = col0 == 0 || col0 == 6
+            val color = when {
+                d == today -> Color.WHITE
+                d in 1 until today -> 0x66FFFFFF          // days already gone, softer
+                weekend -> 0xB3FFFFFF.toInt()
+                else -> Color.WHITE
+            }
+            // Each day sits in its own cell; today gets a true red circle (not a stretched oval).
+            val cell = FrameLayout(act)
+            cell.addView(label(act, if (d >= 1) "$d" else "", 12f, color, d == today).apply {
                 gravity = Gravity.CENTER
                 if (d == today) background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(0xFFFF3B30.toInt()) }
-            }
-            grid.addView(tv, android.widget.GridLayout.LayoutParams().apply {
-                width = 0; height = dp(act, 20f); columnSpec = android.widget.GridLayout.spec((i % 7), 1f)
+            }, FrameLayout.LayoutParams(dp(act, 24f), dp(act, 24f), Gravity.CENTER))
+            grid.addView(cell, android.widget.GridLayout.LayoutParams().apply {
+                width = 0; height = dp(act, 27f); columnSpec = android.widget.GridLayout.spec((i % 7), 1f)
             })
         }
         col.addView(grid, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(act, 6f) })

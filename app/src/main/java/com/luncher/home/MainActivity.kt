@@ -1030,14 +1030,14 @@ class MainActivity : Activity() {
         }
         "steps" -> if (InfoData.stepsToday < 0) null else IslandActivity("info", infoIcon("steps", "🚶", 0xFF30D158.toInt()), 0, 0, "",
             "Steps today", String.format(java.util.Locale.getDefault(), "%,d", InfoData.stepsToday), false, 0xFF30D158.toInt(),
-            custom = { InfoViews.stepsCard(it) })
+            custom = { InfoViews.stepsIsland(it) })
         "events" -> InfoData.eventsToday(this).takeIf { it >= 0 }?.let { n ->
             IslandActivity("info", infoIcon("ev", "🗓️"), 0, 0, "Events", "Today", "$n", false, Color.WHITE,
                 custom = { InfoViews.monthCard(it, n) })
         }
         "calories" -> if (InfoData.stepsToday < 0) null else IslandActivity("info", infoIcon("cal2", "🔥", 0xFFFF9500.toInt()), 0, 0, "kcal",
             "Burned today", String.format(java.util.Locale.getDefault(), "%.1f", InfoData.calories()), false, 0xFFFF9F0A.toInt(),
-            custom = { InfoViews.stepsCard(it) })
+            custom = { InfoViews.stepsIsland(it) })
         else -> null
     }
 
