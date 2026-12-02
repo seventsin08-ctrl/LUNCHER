@@ -586,6 +586,10 @@ class Settings(ctx: Context) {
         set(v) = put("s_isl_x", v)
 
     /** statusbar = in the status bar like iPhone · below = under the status bar */
+    /** Droplet: apps and widgets ripple like water while an app is dragged and dropped. */
+    var droplet: Boolean
+        get() = p.getBoolean("s_droplet", true)
+        set(v) = put("s_droplet", v)
     /** Centre the island on the front camera (the camera sits in the middle of the pill). */
     var islandOnCamera: Boolean
         get() = p.getBoolean("s_isl_on_camera", true)

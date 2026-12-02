@@ -4296,6 +4296,8 @@ class MainActivity : Activity() {
         d.floating.y = y - d.size / 2f
         updateDragEdge(rawX, rawY)
         previewAppReorder(rawX, rawY)
+        // Droplet: nearby apps and widgets dip like water around the dragged app.
+        if (settings.droplet && anim > 0f) Droplet.field(listOf(currentPageFrame(), dockRow), rawX, rawY, d.source)
     }
 
     private fun updateDragEdge(rawX: Float, rawY: Float) {
@@ -4568,6 +4570,10 @@ class MainActivity : Activity() {
         carryOnDrop = stackCarry.toList()
         val onNewPage = temporaryDragPageCount > 0 && pager.currentItem == temporaryDragPageCount - 1
         finishDragVisuals(d)
+        // Droplet splash once the page has re-laid itself out around the dropped app.
+        if (settings.droplet && anim > 0f) root.postDelayed({
+            Droplet.splash(root, listOf(currentPageFrame(), dockRow), rawX, rawY, null)
+        }, 60)
         if (overDock(rawX, rawY)) {
             if (detachFolderMemberForDrag(d)) dropIntoDock(d, rawX) else { previewOrder = null; rebuild() }
         } else dropOnHome(d, rawX, rawY, onNewPage)
@@ -4575,6 +4581,7 @@ class MainActivity : Activity() {
 
     private fun cancelDrag() {
         val d = drag ?: return
+        Droplet.release()
         finishDragVisuals(d)
         previewOrder = null
         rebuild()

@@ -30,6 +30,7 @@ object WhatsNew {
             "🎮 In games the island fades away, comes back when a notification arrives, and stays while music plays",
             "⏱ Timer and ✅ Tasks buttons in the island controls; 🔔 Silent / Ring and 🔋 Low Battery / Fully Charged show in the island with a haptic",
             "🤖 AI talking: while ChatGPT voice, Gemini Live, Claude, Copilot or Perplexity is talking, the island shows it with a live waveform — tap to go back (Settings › Dynamic Island › Island Services)",
+            "💧 Droplet effect: dragging an app makes nearby apps and widgets dip like water, and dropping it sends a ripple across them (Settings › Animations)",
             "⚪ Removed the floating round game ball (the orb with a badge)"),
         187 to listOf("🗑 Removed for good: the old data-center system — its edge tab, the data-file drag from the side island, its sidebar button, voice commands and the information it had stored on the phone (deleted on first launch)",
             "📱 Landscape: the side island, sidebar (including the always-on one over apps) and tools strip now stay away the whole time it shows — even when the volume changes or a message arrives — and come back after",

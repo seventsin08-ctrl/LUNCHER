@@ -616,6 +616,8 @@ class SettingsActivity : Activity() {
             s.blur = it
         }
         toggle(anim, "Haptic Feedback", null, s.haptics) { s.haptics = it }
+        toggle(anim, "Droplet Effect", "While you drag an app, nearby apps and widgets dip like water; dropping it sends " +
+            "a ripple across them", s.droplet) { s.droplet = it }
 
         // ---------------- Gestures
         val gest = section("GESTURES")
