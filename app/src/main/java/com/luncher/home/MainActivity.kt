@@ -737,8 +737,10 @@ class MainActivity : Activity() {
             if (!pr.getBoolean("wake_off_v176", false)) { settings.voiceOn = false; pr.edit().putBoolean("wake_off_v176", true).apply() } }
         runCatching { VoiceService.sync(this) }
         if (::sideHud.isInitialized) runCatching { sideHud.rest() }
+        mainHandler.removeCallbacks(overlayKeeper)
         if (::island.isInitialized) detachOverlayIsland()
         refreshOngoing()
+        root.postDelayed({ askOverAppsPermission() }, 1200)
         if (::headsetPopup.isInitialized) headsetPopup.hostResumed = true
         defaultBanner.visibility = if (isDefaultHome()) View.GONE else View.VISIBLE
         if (settings.version != appliedVersion) applySettings()
@@ -766,6 +768,10 @@ class MainActivity : Activity() {
         mainHandler.postDelayed({
             if (!isActive && !SettingsActivity.visible && !isFinishing) runCatching { attachOverlayIsland() }
         }, 450)
+        // Keep it there while you're in other apps: if Android drops the window (or you just granted
+        // the permission), it comes straight back.
+        mainHandler.removeCallbacks(overlayKeeper)
+        mainHandler.postDelayed(overlayKeeper, 4000)
         if (::headsetPopup.isInitialized) headsetPopup.hostResumed = false
         activeFolderDialog?.let { folder ->
             if (folder.draggingMember) {
@@ -1063,6 +1069,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacks(overlayKeeper)
         privacyWatch?.stop(); privacyWatch = null
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(rotationListener) }
         GameState.unlisten(gameListener)
@@ -1410,6 +1417,43 @@ class MainActivity : Activity() {
             }
             start()
         }
+    }
+
+    private val overlayKeeper: Runnable = object : Runnable {
+        override fun run() {
+            if (isActive || isFinishing || !::island.isInitialized) return
+            if (!SettingsActivity.visible && settings.island && settings.islandOverApps &&
+                overlayRoot?.isAttachedToWindow != true) {
+                runCatching { detachOverlayIsland(); attachOverlayIsland() }
+            }
+            mainHandler.postDelayed(this, 4000)
+        }
+    }
+
+    /**
+     * The island can only float over other apps with Android's "Display over other apps"
+     * permission (or the launcher's Accessibility service). Ask once a day until it's allowed,
+     * instead of silently not showing.
+     */
+    private fun askOverAppsPermission() {
+        if (!isActive || !settings.island || !settings.islandOverApps) return
+        if (LuncherAccessibility.instance != null || android.provider.Settings.canDrawOverlays(this)) return
+        val last = prefs.getLong("ask_over_apps_at", 0L)
+        if (System.currentTimeMillis() - last < 24 * 3600_000L) return
+        prefs.edit().putLong("ask_over_apps_at", System.currentTimeMillis()).apply()
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Show the Dynamic Island over apps")
+            .setMessage("So the island, your music player, timers and notifications stay at the top in every app, " +
+                "allow \"Display over other apps\" for Apple Launcher.\n\nOn vivo, also allow \"Display pop-up windows\" " +
+                "if it's listed, and keep Apple Launcher unlocked in Recent apps so it isn't closed in the background.")
+            .setPositiveButton("Allow") { _, _ ->
+                runCatching {
+                    startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:$packageName")))
+                }
+            }
+            .setNegativeButton("Not now", null)
+            .show()
     }
 
     private fun detachOverlayIsland() {

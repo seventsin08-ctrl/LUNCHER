@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        197 to listOf("🏝 The Dynamic Island now shows over every app automatically: music player, timers, notifications and the lens, all at the top while you use other apps",
+            "🔁 If Android ever drops the floating island while you're in an app (or you've just allowed the permission), it comes back by itself within a few seconds",
+            "🔓 If Android hasn't allowed the launcher to \"Display over other apps\" yet, the launcher now asks you (once a day) instead of silently not showing it"),
         196 to listOf("💧 Droplet effect you can actually see: dragging an app leaves soft ripple rings behind your finger, and dropping it sends three water waves out with a little splash",
             "🌊 Apps and widgets ride the wave: they dip and tip like leaves on water as it passes, then settle"),
         195 to listOf("🛠 Fixed: a faded oval and a rainbow line showed over the open music player. The Lens glass shine and the privacy dots now only show on the small island, never on open panels"),
