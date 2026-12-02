@@ -50,6 +50,21 @@ animation stops when its view leaves the screen.
 Every demo activity says "Demo" in the compact island, "· DEMO" in its subtitle and shows a
 yellow **DEMO DATA** tag when expanded.
 
+## Position and the Settings preview (190)
+
+- `IslandGeometry.place` is the only placement formula. MainActivity (the real island), `IslandPreview`
+  (actual-size preview at the top of Settings), `IslandPhoneMock` (to-scale phone in Settings) and
+  `FeatureLayoutEditor` all call it, so they always agree.
+- Centre on Camera on (and the phone reports its camera cutout): the camera is the pill's centre, plus
+  `islandCamDx` / `islandCamDy` (dp). Off, or no camera reported: status-bar placement plus `islandX` /
+  `islandNudge` (dp).
+- Dragging (Home Screen long-press, the phone drawing, the arrow buttons, Adjust the Features) goes through
+  `IslandGeometry.applyDrag`, which changes the camera offsets in camera mode and the free position otherwise.
+- `DeviceScreen.read` takes the measurements from the phone itself: full resolution (window metrics),
+  density, status bar height, display cutout and the screen corner radius. On a vivo Y31d that is its own
+  720 × 1570 panel and camera. If the phone doesn't report a camera, a centred estimate is drawn (and
+  labelled as estimated), and the island is not placed on it.
+
 ## Gestures
 
 | Gesture | Action |

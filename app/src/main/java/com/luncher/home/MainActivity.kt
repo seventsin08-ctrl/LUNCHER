@@ -476,11 +476,10 @@ class MainActivity : Activity() {
         controlCenter.onVolumePanel = { showVolumePanel() }
         controlCenter.tileStyle = settings.ccStyle
         applyIslandLook()
-        island.onMoved = { _, dy ->
-            // Remember where you dragged it (saved in dp so it fits any screen density).
-            val d = resources.displayMetrics.density
-            settings.islandX = (island.offsetX / d).roundToInt()
-            settings.islandNudge = (settings.islandNudge + dy / d).roundToInt().coerceIn(-20, 400)
+        island.onMoved = { dx, dy ->
+            // Remember where you dragged it (saved in dp so it fits any screen density). With
+            // Centre on Camera on, the drag is saved as your adjustment from the camera, so it sticks.
+            IslandGeometry.applyDrag(settings, resources.displayMetrics.density, islandOnCam, dx, dy)
             appliedVersion = settings.version
             ViewCompat.requestApplyInsets(root)
         }
@@ -648,6 +647,13 @@ class MainActivity : Activity() {
             settings.islandOnCamera = true
             settings.setIos("split", true)
             prefs.edit().putBoolean("mig_188_island", true).apply()
+        }
+        // 190: on the camera the island now keeps its own sideways/up-down adjustment. Carry over a
+        // Left/Right you'd already set while it was on the camera, so nothing jumps.
+        if (!prefs.getBoolean("mig_190_island_cam", false)) {
+            if (settings.islandOnCamera && settings.islandCamDx == 0)
+                settings.islandCamDx = settings.islandX.coerceIn(IslandGeometry.CAM_DX_RANGE)
+            prefs.edit().putBoolean("mig_190_island_cam", true).apply()
         }
         registerReceivers()
         if (intent?.getBooleanExtra("island_demo", false) == true) root.postDelayed({ islandDemo.show() }, 600)
@@ -1145,6 +1151,8 @@ class MainActivity : Activity() {
 
     // ================================================================ Island over other apps
 
+    /** Whether the island is currently placed on the front camera (drags then adjust the camera offset). */
+    private var islandOnCam = false
     private var lastIslandTop = 0
     private var overlayIsland: DynamicIsland? = null
     private var overlayRoot: FrameLayout? = null
@@ -1678,18 +1686,15 @@ class MainActivity : Activity() {
             // and the Home Screen moves down to make room for it.
             // Position comes from Settings › Dynamic Island (in or below the status bar, plus a nudge).
             val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
-            val band = if (cut > 0) cut else bars.top
-            val base = if (settings.islandPlacement == "statusbar") ((band - dp(36)) / 2).coerceAtLeast(dp(3))
-                else bars.top + dp(4)
-            val camRect = if (Build.VERSION.SDK_INT >= 28) insets.toWindowInsets()?.displayCutout?.boundingRects
-                ?.filter { it.top <= dp(4) && it.height() < dp(80) }?.minByOrNull { kotlin.math.abs(it.centerX() - root.width / 2) } else null
-            val pillH = (dp(36) * settings.islandScale / 100f).toInt()
-            // The camera sits in the middle of the pill: same vertical centre, same horizontal centre.
-            val onCamera = settings.islandOnCamera && camRect != null
-            val islandTop = if (onCamera) (camRect!!.centerY() - pillH / 2).coerceAtLeast(dp(2))
-                else (base + dp(settings.islandNudge)).coerceAtLeast(dp(2))
-            if (::island.isInitialized) island.offsetX = dp(settings.islandX).toFloat() +
-                (if (onCamera) camRect!!.exactCenterX() - root.width / 2f else 0f)
+            val camRect = if (Build.VERSION.SDK_INT >= 28)
+                IslandGeometry.pickCamera(insets.toWindowInsets()?.displayCutout?.boundingRects, root.width, resources.displayMetrics.density) else null
+            // Same maths as the Settings preview (IslandGeometry), so the preview is exactly where it lands.
+            val spot = IslandGeometry.place(resources.displayMetrics.density, root.width, bars.top, cut, camRect,
+                settings.islandPlacement, settings.islandOnCamera, settings.islandX, settings.islandNudge,
+                settings.islandCamDx, settings.islandCamDy, settings.islandScale)
+            val islandTop = spot.top
+            islandOnCam = spot.onCamera
+            if (::island.isInitialized) island.offsetX = spot.offsetX
             // Only push the Home Screen down when the island sits near the top; lower down it floats.
             val islandBottom = islandTop + (dp(36) * settings.islandScale / 100f).toInt()
             // Gilbert (the small orb) floats over the Home Screen — moving him never shifts your apps.

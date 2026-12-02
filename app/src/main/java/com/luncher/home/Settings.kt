@@ -606,6 +606,13 @@ class Settings(ctx: Context) {
     var islandOnCamera: Boolean
         get() = p.getBoolean("s_isl_on_camera", true)
         set(v) = put("s_isl_on_camera", v)
+    /** With Centre on Camera on: your fine adjustment from the camera, in dp (sideways / down). */
+    var islandCamDx: Int
+        get() = p.getInt("s_isl_cam_dx", 0)
+        set(v) = put("s_isl_cam_dx", v)
+    var islandCamDy: Int
+        get() = p.getInt("s_isl_cam_dy", 0)
+        set(v) = put("s_isl_cam_dy", v)
     var islandPlacement: String
         get() = p.getString("s_isl_place", "below") ?: "below"
         set(v) = put("s_isl_place", v)

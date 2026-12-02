@@ -34,6 +34,8 @@ class IslandPreview(ctx: Context) : FrameLayout(ctx) {
     var cutTop = 0
 
     private var shown = false
+    private val screen by lazy { DeviceScreen.read(context) }
+    private var offX = 0f
     private val pill = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -82,13 +84,16 @@ class IslandPreview(ctx: Context) : FrameLayout(ctx) {
                 else -> setColor(Color.BLACK)
             }
         }
-        val band = if (cutTop > 0) cutTop else statusTop
-        val base = if (placement == "statusbar") ((band - dp(36)) / 2).coerceAtLeast(dp(3)) else statusTop + dp(4)
+        // Exactly where the real island goes (same maths as the Home Screen), camera included.
+        val spot = IslandGeometry.place(resources.displayMetrics.density, screen.widthPx, if (statusTop > 0) statusTop else screen.statusTop,
+            if (cutTop > 0) cutTop else screen.cutTop, if (screen.cameraReported) screen.camera else null,
+            placement, s.islandOnCamera, x, nudge, s.islandCamDx, s.islandCamDy, scale)
+        offX = spot.offsetX
         val lp = pill.layoutParams as LayoutParams
-        lp.topMargin = (base + dp(nudge)).coerceAtLeast(dp(2))
+        lp.topMargin = spot.top
         pill.layoutParams = lp
         if (shown) {
-            pill.translationX = dp(x).toFloat()
+            pill.translationX = offX
             pill.scaleX = scale / 100f; pill.scaleY = scale / 100f
         }
     }
@@ -117,7 +122,7 @@ class IslandPreview(ctx: Context) : FrameLayout(ctx) {
     private fun playIn() {
         val sc = scale / 100f
         pill.animate().cancel()
-        pill.translationX = dp(x).toFloat()
+        pill.translationX = offX
         pill.translationY = 0f
         pill.rotationX = 0f
         pill.alpha = 0f

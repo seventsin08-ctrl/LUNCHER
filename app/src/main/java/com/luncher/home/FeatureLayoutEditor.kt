@@ -42,7 +42,7 @@ object FeatureLayoutEditor {
         head.addView(doneBtn)
         col.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         col.addView(TextView(act).apply {
-            text = "Drag each part (Island, Tools button, Sidebar, Side Island, Game Ball). Side parts snap to the nearest edge."; textSize = 13f; setTextColor(0x99FFFFFF.toInt())
+            text = "Drag each part (Island, Tools button, Sidebar, Side Island). Side parts snap to the nearest edge."; textSize = 13f; setTextColor(0x99FFFFFF.toInt())
             gravity = Gravity.CENTER; setPadding(dp(20f), 0, dp(20f), dp(12f))
         })
 
@@ -108,13 +108,23 @@ object FeatureLayoutEditor {
         // 1) Dynamic Island / Gilbert
         val iw = (dp(120f) * f).toInt().coerceAtLeast(dp(46f)); val ih = (dp(34f) * f).toInt().coerceAtLeast(dp(18f))
         val island = chip("Island", iw, ih, pill(Color.BLACK, ih / 2f))
+        // Same placement maths as the Home Screen (camera included), so this matches exactly.
+        val scr = DeviceScreen.read(act)
+        val spotNow = {
+            IslandGeometry.place(dm.density, W.toInt(), scr.statusTop, scr.cutTop, if (scr.cameraReported) scr.camera else null,
+                s.islandPlacement, s.islandOnCamera, s.islandX, s.islandNudge, s.islandCamDx, s.islandCamDy, s.islandScale)
+        }
         val placeIsland = {
-            island.animate().x((W / 2f + dp(s.islandX.toFloat())) * f - iw / 2f)
-                .y((dp(28f) + dp(s.islandNudge.toFloat())) * f).setDuration(220).start(); Unit
+            val sp = spotNow()
+            val realH = dp(IslandGeometry.PILL_H_DP.toFloat()) * s.islandScale / 100f
+            island.animate().x((W / 2f + sp.offsetX) * f - iw / 2f)
+                .y((sp.top + realH / 2f) * f - ih / 2f).setDuration(220).start(); Unit
         }
         draggable(island, placeIsland) { x, y ->
-            s.islandX = ((x - W / 2f) / dm.density).roundToInt().coerceIn(-160, 160)
-            s.islandNudge = ((y - dp(28f) - ih / f / 2f) / dm.density).roundToInt().coerceIn(-20, 400)
+            // x, y = new centre in real px; move the saved position by the difference.
+            val sp = spotNow()
+            val realH = dp(IslandGeometry.PILL_H_DP.toFloat()) * s.islandScale / 100f
+            IslandGeometry.applyDrag(s, dm.density, sp.onCamera, x - (W / 2f + sp.offsetX), y - (sp.top + realH / 2f))
         }
 
         // 2) Sidebar handle
@@ -157,6 +167,7 @@ object FeatureLayoutEditor {
                 .y(ph * s.gameBallY).setDuration(220).start(); Unit
         }
         draggable(ball, placeBall) { x, y -> s.gameBallRight = x > W / 2f; s.gameBallY = ((y - bs / f / 2f) / H).coerceIn(0.03f, 0.9f) }
+        ball.visibility = View.GONE   // the Game Ball is retired (the island handles everything now)
 
         // 5) Tools button (the ring by the camera)
         val tsz = dp(22f)
@@ -178,7 +189,7 @@ object FeatureLayoutEditor {
         val reset = TextView(act).apply {
             text = "Reset Positions"; textSize = 14f; setTextColor(0xFFFF453A.toInt()); setPadding(dp(16f), dp(14f), dp(16f), dp(14f))
             setOnClickListener {
-                s.islandX = 0; s.islandNudge = 0; s.sidebarRight = true; s.sidebarY = 260; s.sideRight = false; s.sideY = 30
+                s.islandX = 0; s.islandNudge = 0; s.islandCamDx = 0; s.islandCamDy = 0; s.sidebarRight = true; s.sidebarY = 260; s.sideRight = false; s.sideY = 30
                 s.gameBallRight = true; s.gameBallY = 0.3f; s.hotspotDx = -12; s.hotspotDy = -10
                 placeIsland(); placeSide(); placeTab(); placeBall(); placeTools(); SoundFX.play(act, "pop")
             }

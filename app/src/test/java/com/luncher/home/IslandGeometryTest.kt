@@ -1,0 +1,72 @@
+package com.luncher.home
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The island's placement maths, shared by the Home Screen and the Settings previews. */
+class IslandGeometryTest {
+    // vivo Y31d: 720 × 1570, density 2.0 (320 dpi), 48 px status bar.
+    private val d = 2f
+    private val w = 720
+    private val status = 48
+
+    private fun place(cam: FloatArray?, onCam: Boolean = true, placement: String = "below",
+                      x: Int = 0, nudge: Int = 0, cdx: Int = 0, cdy: Int = 0, scale: Int = 100) =
+        IslandGeometry.place(d, w, status, if (cam != null) status else 0, cam, placement, onCam, x, nudge, cdx, cdy, scale)
+
+    @Test fun cameraSitsInTheMiddleOfThePill() {
+        val s = place(floatArrayOf(360f, 24f))
+        assertTrue(s.onCamera)
+        // pill 72 px tall, centred on y = 24 → top = -12, clamped to 2 dp = 4 px
+        assertEquals(4, s.top)
+        assertEquals(0f, s.offsetX, 0.01f)
+    }
+
+    @Test fun cameraLowerDownIsCentredExactly() {
+        val s = place(floatArrayOf(360f, 60f))
+        assertEquals(60 - 36, s.top)
+    }
+
+    @Test fun offCentreCameraMovesTheIslandSideways() {
+        val s = place(floatArrayOf(400f, 60f))
+        assertEquals(40f, s.offsetX, 0.01f)
+    }
+
+    @Test fun cameraOffsetsAreAddedInDp() {
+        val s = place(floatArrayOf(360f, 60f), cdx = 10, cdy = 5)
+        assertEquals(20f, s.offsetX, 0.01f)
+        assertEquals(24 + 10, s.top)
+    }
+
+    @Test fun cameraModeIgnoresTheFreePosition() {
+        val a = place(floatArrayOf(360f, 60f), x = 50, nudge = 80)
+        val b = place(floatArrayOf(360f, 60f))
+        assertEquals(b, a)
+    }
+
+    @Test fun withoutACameraTheFreePositionIsUsed() {
+        val s = place(null, x = 10, nudge = 20)
+        assertFalse(s.onCamera)
+        assertEquals(status + 8 + 40, s.top)
+        assertEquals(20f, s.offsetX, 0.01f)
+    }
+
+    @Test fun cameraModeOffUsesFreePosition() {
+        val s = place(floatArrayOf(360f, 24f), onCam = false, x = -5)
+        assertFalse(s.onCamera)
+        assertEquals(-10f, s.offsetX, 0.01f)
+    }
+
+    @Test fun neverAboveTheTopEdge() {
+        val s = place(null, nudge = -400)
+        assertEquals(4, s.top)
+    }
+
+    @Test fun scaleChangesTheCentring() {
+        val s = place(floatArrayOf(360f, 100f), scale = 120)
+        // 72 px × 1.2 = 86 px tall → top = 100 - 43
+        assertEquals(57, s.top)
+    }
+}

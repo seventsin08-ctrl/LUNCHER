@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        190 to listOf("📱 Settings › Dynamic Island now shows your phone drawn to scale: its real screen size, status bar and front camera (a vivo Y31d draws as its own 720 × 1570 screen). Drag the island in the drawing to move it",
+            "🎯 Move the island 1 dp at a time with the arrow buttons (hold to keep moving), and read its exact size and position under the drawing",
+            "📷 With Centre on Camera on, the island can now be moved too: your adjustment is kept as a distance from the camera. \"Snap Back onto the Camera\" puts it back",
+            "🛠 Fixed: dragging the island on the Home Screen didn't stay put while it was centred on the camera",
+            "📐 The live preview at the top of Settings and \"Adjust the Features\" now place the island with exactly the same maths as the Home Screen"),
         189 to listOf("🏝 Dynamic Island 2: the most important activity takes the main capsule (calls › navigation › recording › timers › music › fitness › charging), the next one goes to the small circle, the rest wait and come back by themselves",
             "✨ A thin light runs around the island in the activity's colour when something starts; rings, a pulsing record dot, radar and check marks grow out of the capsule",
             "👆 Tap the island to open the app, long-press or swipe down to expand it, swipe up to dismiss a pop-up, swipe sideways to switch",

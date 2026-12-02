@@ -216,6 +216,8 @@ class SettingsActivity : Activity() {
     private var rootFrame: FrameLayout? = null
     private var islandPreview: IslandPreview? = null
     private var islandCard: View? = null
+    private var islandMock: IslandPhoneMock? = null
+    private var islandReadout: TextView? = null
 
     /** Show the island preview while the Dynamic Island settings are on screen. */
     private fun updatePreviewVisibility() {
@@ -236,6 +238,7 @@ class SettingsActivity : Activity() {
     }
 
     private fun previewChanged(replay: Boolean = false) {
+        islandMock?.let { m -> if (m.isAttachedToWindow) { m.invalidate(); islandReadout?.text = m.readout() } }
         val p = islandPreview ?: return
         if (replay) p.replay(s) else { p.show(s); p.refresh(s) }
     }
@@ -712,19 +715,79 @@ class SettingsActivity : Activity() {
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
         }
         toggle(isl, "Centre on Camera", "The island sits around the front camera: the camera is in the middle of the pill " +
-            "(uses the camera position your phone reports, e.g. the vivo Y31's centred notch). Turn off to place it yourself", s.islandOnCamera) {
-            s.islandOnCamera = it; previewChanged()
+            "(uses the camera position your phone reports, e.g. the vivo Y31d's front camera). You can still move it: " +
+            "your adjustment is kept as a distance from the camera. Turn off to place it anywhere", s.islandOnCamera) {
+            s.islandOnCamera = it; rebuild(); previewChanged()
         }
-        slider(isl, "Move Up / Down", -20, 200, s.islandNudge.coerceIn(-20, 200), { if (it > 0) "+$it" else "$it" },
-            live = { pv?.nudge = it; previewChanged() }) { s.islandNudge = it; pv?.nudge = it; previewChanged() }
-        slider(isl, "Move Left / Right", -150, 150, s.islandX.coerceIn(-150, 150), { if (it > 0) "+$it" else "$it" },
-            live = { pv?.x = it; previewChanged() }) { s.islandX = it; pv?.x = it; previewChanged() }
-        button(isl, "Reset Island Position", 0xFF0A84FF.toInt()) {
-            s.islandX = 0; s.islandNudge = 0; s.islandPlacement = "below"; rebuild(); previewChanged()
+        // ---- Exact phone preview: this phone's real screen, status bar and camera, drawn to scale.
+        val mock = IslandPhoneMock(this, s)
+        val camMode = s.islandOnCamera && mock.screen.cameraReported
+        val readout = subtitle(mock.readout()).apply { textSize = 11.5f; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(4)) }
+        var setUpDown: (Int) -> Unit = {}
+        var setSide: (Int) -> Unit = {}
+        val syncFromSettings = {
+            readout.text = mock.readout()
+            pv?.load(s); previewChanged()
+            if (camMode) { setUpDown(s.islandCamDy); setSide(s.islandCamDx) } else { setUpDown(s.islandNudge); setSide(s.islandX) }
         }
-        info(isl, "Tip: long-press the island on the Home Screen and drag it wherever you like.")
+        islandMock = mock; islandReadout = readout
+        mock.onMoved = { done -> readout.text = mock.readout(); if (done) syncFromSettings() }
+        val mockCol = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(0, dp(12), 0, dp(6)) }
+        mockCol.addView(title("Drag the island on your phone").apply { gravity = Gravity.CENTER })
+        mockCol.addView(subtitle("Drawn to scale from this phone's own screen and camera").apply {
+            textSize = 12f; gravity = Gravity.CENTER; setPadding(dp(12), dp(2), dp(12), dp(4)) })
+        mockCol.addView(mock, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        mockCol.addView(readout, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        // Arrow buttons: move 1 dp at a time for exact placing.
+        val arrows = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(0, dp(6), 0, dp(4)) }
+        listOf("◀" to (-1 to 0), "▲" to (0 to -1), "▼" to (0 to 1), "▶" to (1 to 0)).forEach { (label, d) ->
+            arrows.addView(TextView(this).apply {
+                text = label; textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                contentDescription = when (label) { "◀" -> "Move left"; "▶" -> "Move right"; "▲" -> "Move up"; else -> "Move down" }
+                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(0xFF2C2C2E.toInt()) }
+                setOnClickListener { mock.nudge(d.first, d.second); syncFromSettings() }
+                // Hold to keep moving.
+                setOnLongClickListener { v ->
+                    val r = object : Runnable { override fun run() {
+                        if (!v.isPressed) return
+                        mock.nudge(d.first, d.second); syncFromSettings(); v.postDelayed(this, 60)
+                    } }
+                    v.post(r); true
+                }
+            }, LinearLayout.LayoutParams(dp(54), dp(40)).apply { setMargins(dp(5), 0, dp(5), 0) })
+        }
+        mockCol.addView(arrows)
+        addRow(isl, mockCol)
+        if (camMode) {
+            setUpDown = slider(isl, "Up / Down from Camera", IslandGeometry.CAM_DY_RANGE.first, IslandGeometry.CAM_DY_RANGE.last,
+                s.islandCamDy, { if (it > 0) "+$it dp" else "$it dp" },
+                live = { s.islandCamDy = it; mock.invalidate(); readout.text = mock.readout(); pv?.load(s); previewChanged() }) {
+                s.islandCamDy = it; syncFromSettings() }
+            setSide = slider(isl, "Left / Right from Camera", IslandGeometry.CAM_DX_RANGE.first, IslandGeometry.CAM_DX_RANGE.last,
+                s.islandCamDx, { if (it > 0) "+$it dp" else "$it dp" },
+                live = { s.islandCamDx = it; mock.invalidate(); readout.text = mock.readout(); pv?.load(s); previewChanged() }) {
+                s.islandCamDx = it; syncFromSettings() }
+            button(isl, "Snap Back onto the Camera", 0xFF0A84FF.toInt()) {
+                s.islandCamDx = 0; s.islandCamDy = 0; mock.invalidate(); syncFromSettings()
+            }
+        } else {
+            if (s.islandOnCamera) info(isl, "Your phone doesn't report where its front camera is, so the island is placed from the " +
+                "top of the screen instead. Move it over the camera yourself.")
+            setUpDown = slider(isl, "Move Up / Down", IslandGeometry.NUDGE_RANGE.first, IslandGeometry.NUDGE_RANGE.last,
+                s.islandNudge.coerceIn(IslandGeometry.NUDGE_RANGE), { if (it > 0) "+$it dp" else "$it dp" },
+                live = { s.islandNudge = it; mock.invalidate(); readout.text = mock.readout(); pv?.nudge = it; previewChanged() }) {
+                s.islandNudge = it; syncFromSettings() }
+            setSide = slider(isl, "Move Left / Right", IslandGeometry.X_RANGE.first, IslandGeometry.X_RANGE.last,
+                s.islandX.coerceIn(IslandGeometry.X_RANGE), { if (it > 0) "+$it dp" else "$it dp" },
+                live = { s.islandX = it; mock.invalidate(); readout.text = mock.readout(); pv?.x = it; previewChanged() }) {
+                s.islandX = it; syncFromSettings() }
+            button(isl, "Reset Island Position", 0xFF0A84FF.toInt()) {
+                s.islandX = 0; s.islandNudge = 0; s.islandPlacement = "below"; rebuild(); previewChanged()
+            }
+        }
+        info(isl, "Tip: you can also long-press the island on the Home Screen and drag it. It's saved the same way.")
         slider(isl, "Island Size", 80, 130, s.islandScale, { "$it%" },
-            live = { pv?.scale = it; previewChanged() }) { s.islandScale = it; pv?.scale = it; previewChanged() }
+            live = { pv?.scale = it; s.islandScale = it; previewChanged() }) { s.islandScale = it; pv?.scale = it; previewChanged() }
         segment(isl, "Island Style", listOf("black" to "Black", "glass" to "Glass", "outline" to "Outline", "color" to "Color"),
             s.islandStyle) { s.islandStyle = it; pv?.style = it; previewChanged(replay = true) }
         segment(isl, "Pop-up Animation", listOf("3d" to "3D", "spring" to "Pop", "fade" to "Fade", "slide" to "Slide", "zoom" to "Zoom"),
@@ -1481,7 +1544,7 @@ class SettingsActivity : Activity() {
         fmt: (Int) -> String,
         live: ((Int) -> Unit)? = null,
         onChange: (Int) -> Unit
-    ) {
+    ): (Int) -> Unit {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(11), dp(16), dp(8))
@@ -1508,6 +1571,8 @@ class SettingsActivity : Activity() {
         }
         col.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(6) })
         addRow(card, col)
+        // Lets the caller move the slider from elsewhere (e.g. after dragging in the phone preview).
+        return { v -> bar.progress = (v - min).coerceIn(0, max - min) }
     }
 
     private fun swatches(card: LinearLayout, label: String, selected: Int, onChange: (Int) -> Unit) {
