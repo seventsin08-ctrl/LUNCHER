@@ -314,34 +314,28 @@ class MainActivity : Activity() {
     }
 
     /** Tap Gilbert: his card (held notifications, noisiest apps, phone check). */
-    // All Father mode: a slim gold tab on the right edge opens him (the island and side bars step aside).
-    private var afEdge: View? = null
-    private fun allFatherEdge() {
-        if (!Features.GILBERT) {
-            AllFather.restoreClassic(this)
-            // No Gilbert tile in Quick Settings and no "Share → Gilbert" in the classic launcher.
-            for (c in listOf(GilbertTileService::class.java, GilbertShareActivity::class.java)) runCatching {
-                val cn = android.content.ComponentName(this, c)
-                if (packageManager.getComponentEnabledSetting(cn) != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
-                    packageManager.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+    /**
+     * Classic launcher housekeeping: no Gilbert tile / share target, and the old "All Father" system
+     * is gone for good — its stored information is deleted and anything it had switched off comes back.
+     */
+    private fun classicCleanup() {
+        if (!Features.GILBERT) for (c in listOf(GilbertTileService::class.java, GilbertShareActivity::class.java)) runCatching {
+            val cn = android.content.ComponentName(this, c)
+            if (packageManager.getComponentEnabledSetting(cn) != android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED)
+                packageManager.setComponentEnabledSetting(cn, android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED, android.content.pm.PackageManager.DONT_KILL_APP)
+        }
+        if (prefs.getBoolean("af_removed_v187", false)) return
+        runCatching {
+            val old = getSharedPreferences("allfather", MODE_PRIVATE)
+            if (old.getBoolean("mode", false)) {
+                settings.island = old.getBoolean("was_island", true); settings.islandTools = old.getBoolean("was_tools", true)
+                settings.sideHud = old.getBoolean("was_side", true); settings.sidebarOn = old.getBoolean("was_sidebar", true)
             }
+            old.edit().clear().commit()
+            deleteSharedPreferences("allfather")
+            java.io.File(filesDir, "allfather").deleteRecursively()
         }
-        val on = AllFather.modeOn(this)
-        if (!on) { afEdge?.let { root.removeView(it) }; afEdge = null; return }
-        if (afEdge != null) return
-        val e = TextView(this).apply {
-            text = "ALL FATHER"; textSize = 8.5f; letterSpacing = .3f; setTextColor(Hud.CYAN); gravity = Gravity.CENTER
-            typeface = android.graphics.Typeface.create(android.graphics.Typeface.MONOSPACE, android.graphics.Typeface.BOLD)
-            rotation = 90f
-        }
-        val tab = FrameLayout(this).apply {
-            background = android.graphics.drawable.GradientDrawable().apply { cornerRadii = floatArrayOf(dp(14).toFloat(), dp(14).toFloat(), 0f, 0f, 0f, 0f, dp(14).toFloat(), dp(14).toFloat())
-                setColor(0xE00B0D0E.toInt()); setStroke(maxOf(1, dp(1)), Hud.a(Hud.CYAN, 160)) }
-            addView(e, FrameLayout.LayoutParams(dp(110), dp(22), Gravity.CENTER))
-            setOnClickListener { AllFatherActivity.open(this@MainActivity) }
-        }
-        afEdge = tab
-        root.addView(tab, FrameLayout.LayoutParams(dp(24), dp(120), Gravity.END or Gravity.CENTER_VERTICAL))
+        prefs.edit().putBoolean("af_removed_v187", true).apply()
     }
 
     // Tap Gilbert: his console. Double-tap: his console, already listening — just talk.
@@ -660,7 +654,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
-        allFatherEdge()
+        classicCleanup()
         // Back home: clear any leftover Gilbert console task out of recent apps.
         runCatching {
             getSystemService(android.app.ActivityManager::class.java).appTasks.forEach { t ->
@@ -708,6 +702,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        // Opened an app from the landscape page: the side bars may show over other apps again.
+        if (::landscape.isInitialized && landscape.isShowing) landscapeChrome(true)
         Tilt.pause()
         orientationWatch?.disable()
         isActive = false
@@ -5956,6 +5952,8 @@ class MainActivity : Activity() {
         super.onWindowFocusChanged(hasFocus)
         // Android only lets the app in front read the clipboard.
         if (hasFocus) mainHandler.postDelayed({ runCatching { checkCopyAndGo() } }, 350)
+        // Landscape page: the status/nav bars come back when something takes focus; hide them again.
+        if (hasFocus && ::landscape.isInitialized && landscape.isShowing) landscape.hideBars()
     }
 
     private var recordingCallback: android.media.AudioManager.AudioRecordingCallback? = null
@@ -6887,6 +6885,7 @@ class MainActivity : Activity() {
 
     /** Hide (false) or bring back (true) the floating extras that would sit wrongly over the landscape page. */
     private fun landscapeChrome(show: Boolean) {
+        FloatHold.set(!show)
         if (!show) {
             tapZone?.setHidden(true)
             ToolsBar.current?.setSearching(true)

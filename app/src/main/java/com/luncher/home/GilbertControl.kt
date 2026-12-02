@@ -196,9 +196,6 @@ object GilbertControl {
             }
             K.TOGGLE -> {
                 val what = i.text.removeSuffix(" back").trim()
-                if (Regex("all ?father").containsMatchIn(what)) return Action("All Father mode ${if (i.on != false) "on" else "off"}", "") { a ->
-                    AllFather.setMode(a, i.on != false)
-                    if (i.on != false) "All Father mode on. The island, tools and side bars now live inside him — open him from the right edge." else "All Father mode off. Everything is back on the Home Screen." }
                 findProp(what, java.lang.Boolean.TYPE)?.let { p ->
                     val cur = get(s, p) as? Boolean ?: false
                     val v = i.on ?: !cur
@@ -208,9 +205,7 @@ object GilbertControl {
                     Action("Open $label", "") { a -> a.packageManager.getLaunchIntentForPackage(pkg)?.let { a.startActivity(it) }; "Opening $label." } }
                 ?: Action("I don't have a switch called “$what”", "", needsOk = false) { "" }
             }
-            K.OPEN_APP -> if (Regex("all ?father|allfather|data ?cent(?:er|re)").containsMatchIn(i.text))
-                Action("Open All Father", "") { a -> AllFatherActivity.open(a); "All Father." }
-            else appFor(ctx, i.text)?.let { (pkg, label) ->
+            K.OPEN_APP -> appFor(ctx, i.text)?.let { (pkg, label) ->
                 Action("Open $label", "") { a -> a.packageManager.getLaunchIntentForPackage(pkg)?.let { a.startActivity(it) }; "Opening $label." } }
                 ?: Action("I couldn't find “${i.text}” on your phone", "", needsOk = false) { "" }
             K.REMIND -> { val at = GilbertPlanner.resolve(i.at)

@@ -292,6 +292,8 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         setBars(true)
     }
 
+    fun hideBars() = setBars(false)
+
     private fun setBars(show: Boolean) {
         val w = act.window ?: return
         if (Build.VERSION.SDK_INT >= 30) {

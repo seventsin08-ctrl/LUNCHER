@@ -91,7 +91,7 @@ class Sidebar(
     /** Show (or refresh) the edge handle. */
     fun attach() {
         detach()
-        if (!settings.sidebarOn) return
+        if (!settings.sidebarOn || FloatHold.on) return
         val type = windowType()
         overApps = type != null && settings.sidebarOverApps
         if (!overApps && host == null) return
@@ -175,10 +175,6 @@ class Sidebar(
             }
             r.addView(v, LinearLayout.LayoutParams(sp(78), WRAP_CONTENT))
         }
-        // All Father first (the system lives on this side; Gilbert lives in the island).
-        val gil = assistantItem { close(); AllFatherActivity.open(act) }
-        ((gil as? LinearLayout)?.getChildAt(1) as? TextView)?.text = "All Father"
-        if (Features.GILBERT) { put(gil); items += gil }
         for ((i, a) in chosen.withIndex()) {
             if (!twoCols && i == 2 && chosen.size > 3) col.addView(View(act).apply {
                 background = GradientDrawable().apply { cornerRadius = dp(2).toFloat(); setColor(0x66FFFFFF) }

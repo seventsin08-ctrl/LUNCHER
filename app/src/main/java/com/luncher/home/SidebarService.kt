@@ -57,10 +57,13 @@ class SidebarService : Service() {
     @Volatile private var apps: List<AppInfo> = emptyList()
     private val io = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
+    /** The landscape Home Screen hides the always-on sidebar too, and brings it back after. */
+    private val hold: (Boolean) -> Unit = { on -> main.post { if (on) { runCatching { sidebar?.detach() }; runCatching { ball?.detach() } } else applyGame() } }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
+        FloatHold.listen(hold)
         super.onCreate()
         goForeground()
         val settings = Settings(this)
@@ -120,6 +123,7 @@ class SidebarService : Service() {
     }
 
     override fun onDestroy() {
+        FloatHold.unlisten(hold)
         GameState.unlisten(gameListener)
         runCatching { ball?.detach() }; ball = null
         runCatching { sidebar?.detach() }
