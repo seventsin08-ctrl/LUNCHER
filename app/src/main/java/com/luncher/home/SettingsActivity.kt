@@ -719,6 +719,10 @@ class SettingsActivity : Activity() {
             "your adjustment is kept as a distance from the camera. Turn off to place it anywhere", s.islandOnCamera) {
             s.islandOnCamera = it; rebuild(); previewChanged()
         }
+        toggle(isl, "Lock Position", "Keep the island exactly where it is: holding it no longer moves it, on the Home Screen " +
+            "or over other apps (holding it opens the volume instead). The arrows and sliders below still adjust it", s.islandLocked) {
+            s.islandLocked = it; islandMock?.invalidate()
+        }
         // ---- Exact phone preview: this phone's real screen, status bar and camera, drawn to scale.
         val mock = IslandPhoneMock(this, s)
         val camMode = s.islandOnCamera && mock.screen.camera != null
@@ -788,8 +792,22 @@ class SettingsActivity : Activity() {
         info(isl, "Tip: you can also long-press the island on the Home Screen and drag it. It's saved the same way.")
         slider(isl, "Island Size", 80, 130, s.islandScale, { "$it%" },
             live = { pv?.scale = it; s.islandScale = it; previewChanged() }) { s.islandScale = it; pv?.scale = it; previewChanged() }
-        segment(isl, "Island Style", listOf("black" to "Black", "glass" to "Glass", "outline" to "Outline", "color" to "Color"),
-            s.islandStyle) { s.islandStyle = it; pv?.style = it; previewChanged(replay = true) }
+        segment(isl, "Island Style", listOf("lens" to "Lens", "black" to "Black", "glass" to "Glass", "outline" to "Outline", "color" to "Color"),
+            s.islandStyle) {
+            s.islandStyle = it; pv?.style = it
+            // The small round glass lens replaces Gilbert's round face (both sit on the camera).
+            if (it == "lens" && s.islandFace) {
+                s.islandFace = false
+                android.widget.Toast.makeText(this, "Lens style: Gilbert's round face is turned off (you can turn it back on)", android.widget.Toast.LENGTH_LONG).show()
+                rebuild()
+            }
+            previewChanged(replay = true)
+        }
+        if (s.islandStyle == "lens") info(isl, "Lens: a small round liquid-glass bubble around the front camera. It grows into a pill when " +
+            "something happens (music, timers, calls) and shrinks back to the lens after.")
+        toggle(isl, "Privacy Dots", "Like iPhone: an orange dot in the island while any app uses the microphone, a green dot while " +
+            "any app uses a camera. (Android doesn't tell apps about screen recording or location use, so those dots aren't shown.)",
+            s.islandPrivacyDots) { s.islandPrivacyDots = it }
         segment(isl, "Pop-up Animation", listOf("3d" to "3D", "spring" to "Pop", "fade" to "Fade", "slide" to "Slide", "zoom" to "Zoom"),
             s.islandAnim) { s.islandAnim = it; pv?.anim = it; previewChanged(replay = true) }
         // ---------------- Side island: what it shows and how it behaves

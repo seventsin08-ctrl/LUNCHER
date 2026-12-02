@@ -33,18 +33,22 @@ object IslandGeometry {
      */
     fun place(
         density: Float, screenW: Int, statusTop: Int, cutTop: Int, cam: Rect?,
-        placement: String, onCamera: Boolean, xDp: Int, nudgeDp: Int, camDxDp: Int, camDyDp: Int, scale: Int
+        placement: String, onCamera: Boolean, xDp: Int, nudgeDp: Int, camDxDp: Int, camDyDp: Int, scale: Int,
+        idleHDp: Int = PILL_H_DP, idleWDp: Int = PILL_W_DP
     ): Spot = place(density, screenW, statusTop, cutTop,
-        cam?.let { floatArrayOf(it.exactCenterX(), it.exactCenterY()) }, placement, onCamera, xDp, nudgeDp, camDxDp, camDyDp, scale)
+        cam?.let { floatArrayOf(it.exactCenterX(), it.exactCenterY()) }, placement, onCamera, xDp, nudgeDp, camDxDp, camDyDp, scale, idleHDp, idleWDp)
 
     /** Same as above with the camera given by its centre (x, y) — plain numbers so it can be unit-tested. */
     fun place(
         density: Float, screenW: Int, statusTop: Int, cutTop: Int, camCentre: FloatArray?,
-        placement: String, onCamera: Boolean, xDp: Int, nudgeDp: Int, camDxDp: Int, camDyDp: Int, scale: Int
+        placement: String, onCamera: Boolean, xDp: Int, nudgeDp: Int, camDxDp: Int, camDyDp: Int, scale: Int,
+        idleHDp: Int = PILL_H_DP, idleWDp: Int = PILL_W_DP
     ): Spot {
         fun dp(v: Int) = (v * density).roundToInt()
-        val pillH = (dp(PILL_H_DP) * scale / 100f).toInt()
-        val pillW = dp(PILL_W_DP) * scale / 100f
+        // The resting island's own size (a round Gilbert or Lens island is not 36 × 118), so the camera
+        // lands exactly in its middle.
+        val pillH = (dp(idleHDp) * scale / 100f).toInt()
+        val pillW = dp(maxOf(idleWDp, idleHDp)) * scale / 100f
         // However it was moved, the whole pill always stays on the screen (4 dp from each edge).
         val maxOff = ((screenW - pillW) / 2f - dp(4)).coerceAtLeast(0f)
         if (onCamera && camCentre != null) {
@@ -67,6 +71,13 @@ object IslandGeometry {
         val d = (26 * density).roundToInt()
         val cy = (statusTop / 2).coerceAtLeast(d / 2 + 2)
         return Rect(screenW / 2 - d / 2, cy - d / 2, screenW / 2 + d / 2, cy + d / 2)
+    }
+
+    /** The resting island's size in dp (width, height) for these settings. */
+    fun idleSizeDp(s: Settings): Pair<Int, Int> = when {
+        s.islandFace -> s.gilbertSize to s.gilbertSize
+        s.islandStyle == "lens" -> PILL_H_DP to PILL_H_DP
+        else -> PILL_W_DP to PILL_H_DP
     }
 
     /** Apply a drag of (dx, dy) px to the saved position (the camera offsets when on the camera). */

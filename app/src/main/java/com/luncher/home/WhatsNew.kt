@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        192 to listOf("🔒 Lock Position: the Dynamic Island stays exactly where it is — holding it no longer moves it, on the Home Screen or over apps (it's on; turn it off in Settings › Dynamic Island to move it)",
+            "🫧 New Lens style: a small round liquid-glass island around the front camera, with a soft highlight and a rainbow rim. It grows into a pill for music, timers and calls, then shrinks back",
+            "🟠🟢 Privacy dots like iPhone: orange while any app uses the microphone, green while any app uses a camera",
+            "⚡ The launcher and its floating windows ask for the screen's top refresh rate (120 Hz on the vivo Y31d) in both ways Android offers, so phones that ignore one still get it",
+            "📷 The island centres the camera in its actual resting size (round or pill), not a fixed 36 dp"),
         191 to listOf("🛠 Fixed: the Dynamic Island could sit off the right edge of the screen. An older drag bug had saved the camera's offset as your position; it's reset once and the island goes back onto the camera",
             "📏 The island can never leave the screen now, however it's moved",
             "🔄 Over other apps the island follows the camera too, and when you turn the phone sideways it moves to the top centre (your sideways drag is remembered separately)",

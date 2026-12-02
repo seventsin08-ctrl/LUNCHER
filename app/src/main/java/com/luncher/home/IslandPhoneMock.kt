@@ -44,6 +44,7 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
     private val bezel = dp(7f)
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = IslandSheen(resources.displayMetrics.density)
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; typeface = Typeface.DEFAULT_BOLD }
     private val guide = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = 0x8830D158.toInt(); strokeWidth = dp(1f); style = Paint.Style.STROKE
@@ -55,7 +56,7 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
         // The phone is drawn at 58% of the card width, at its exact aspect ratio.
         val sw = w * 0.58f
         val sh = sw * screen.heightPx / screen.widthPx
-        setMeasuredDimension(w, (sh + bezel * 2 + dp(16f)).roundToInt())
+        setMeasuredDimension(w, (sh + bezel * 2 + dp(30f)).roundToInt())
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
@@ -71,8 +72,9 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
     fun islandRect(): RectF {
         val spot = spot()
         val sc = s.islandScale / 100f
-        val pw = dp(IslandGeometry.PILL_W_DP.toFloat()) * sc
-        val ph = (dp(IslandGeometry.PILL_H_DP.toFloat()) * sc).toInt().toFloat()
+        val (iw, ih) = IslandGeometry.idleSizeDp(s)
+        val pw = dp(iw.toFloat()) * sc
+        val ph = (dp(ih.toFloat()) * sc).toInt().toFloat()
         val cx = screen.widthPx / 2f + spot.offsetX + dragDx
         val top = spot.top + dragDy
         return RectF(cx - pw / 2f, top, cx + pw / 2f, top + ph)
@@ -83,7 +85,7 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
     private val onCam get() = s.islandOnCamera && placeCam != null
 
     fun spot() = IslandGeometry.place(dm.density, screen.widthPx, screen.statusTop, screen.cutTop, placeCam,
-        s.islandPlacement, s.islandOnCamera, s.islandX, s.islandNudge, s.islandCamDx, s.islandCamDy, s.islandScale)
+        s.islandPlacement, s.islandOnCamera, s.islandX, s.islandNudge, s.islandCamDx, s.islandCamDy, s.islandScale, IslandGeometry.idleSizeDp(s).second, IslandGeometry.idleSizeDp(s).first)
 
     /** Move the saved position by whole dp (the arrow buttons). */
     fun nudge(dxDp: Int, dyDp: Int) {
@@ -144,6 +146,9 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
             paint.color = if (dragging) 0xFF0A84FF.toInt() else ThemeEngine.alpha(ThemeEngine.accent, 220)
             c.drawRoundRect(isl, isl.height() / 2, isl.height() / 2, paint); paint.style = Paint.Style.FILL
         }
+        if (s.islandStyle == "lens" && !s.islandFace) {
+            sheen.lens = true; sheen.setBounds(isl.left.toInt(), isl.top.toInt(), isl.right.toInt(), isl.bottom.toInt()); sheen.draw(c)
+        }
         // Front camera, at its real position and size
         screen.camera?.let { cam ->
             val cr = toMock(RectF(cam))
@@ -158,6 +163,13 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
             }
         }
         c.restore()
+        // Lock badge under the phone while the position is locked.
+        if (s.islandLocked) {
+            text.textSize = dp(11f); text.color = 0xFFFFD60A.toInt()
+            val t = "🔒 Locked"
+            c.drawText(t, scr.centerX() - text.measureText(t) / 2f, scr.bottom + bezel + dp(12f), text)
+            text.color = Color.WHITE
+        }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -166,6 +178,11 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
             MotionEvent.ACTION_DOWN -> {
                 val hit = toMock(islandRect()).apply { inset(-dp(18f), -dp(18f)) }
                 if (!hit.contains(e.x, e.y)) return false
+                if (s.islandLocked) {
+                    // Locked: tell the user instead of moving.
+                    android.widget.Toast.makeText(context, "The island is locked. Turn off Lock Position to drag it.", android.widget.Toast.LENGTH_SHORT).show()
+                    return false
+                }
                 dragging = true; downX = e.x; downY = e.y
                 parent?.requestDisallowInterceptTouchEvent(true)
                 performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY)

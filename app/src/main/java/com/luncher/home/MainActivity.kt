@@ -513,7 +513,7 @@ class MainActivity : Activity() {
             Gilbert.held.remove(pkg); refreshHeld()
         }
         // The tools live in the island: hidden around the camera, tap it to open them.
-        island.idleTools = if (settings.islandTools) ({ idleTools() }) else null
+        island.idleTools = if (settings.islandTools && settings.islandStyle != "lens") ({ idleTools() }) else null
         island.quickActions = null // only one tools bar (ToolsBar) — none inside the island
         island.allow = { id ->
             settings.islandAllows(when {
@@ -665,6 +665,16 @@ class MainActivity : Activity() {
             settings.islandOnCamera = true
             prefs.edit().putBoolean("mig_191_island_pos", true).apply()
         }
+        // 192: the new look from your references — the small round glass Lens island on the camera,
+        // always there and locked in place. Applied once; change any of it in Settings › Dynamic Island.
+        if (!prefs.getBoolean("mig_192_island_lens", false)) {
+            settings.islandStyle = "lens"
+            settings.islandFace = false
+            settings.islandAlways = true
+            settings.islandLocked = true
+            settings.islandOnCamera = true
+            prefs.edit().putBoolean("mig_192_island_lens", true).apply()
+        }
         registerReceivers()
         if (intent?.getBooleanExtra("island_demo", false) == true) root.postDelayed({ islandDemo.show() }, 600)
         appliedVersion = settings.version
@@ -780,6 +790,28 @@ class MainActivity : Activity() {
     private fun applyIslandExtras(i: DynamicIsland) {
         i.edgeLight = settings.islandEdge
         i.priorityOrder = IslandPriority.parse(settings.islandPriority)
+        i.locked = settings.islandLocked
+        syncPrivacyDots()
+    }
+
+    // ---------------------------------------------------------------- privacy dots
+    private var privacyWatch: PrivacyWatch? = null
+    private var privacyNow = false to false
+    /** Orange / green dots in the island while any app uses the microphone / a camera. */
+    private fun syncPrivacyDots() {
+        val want = settings.island && settings.islandPrivacyDots
+        if (want && privacyWatch == null) {
+            privacyWatch = PrivacyWatch(this) { mic, cam ->
+                privacyNow = mic to cam
+                if (::island.isInitialized) island.setPrivacy(mic, cam)   // the over-apps copy follows (mirror)
+            }.also { it.start() }
+        } else if (!want && privacyWatch != null) {
+            privacyWatch?.stop(); privacyWatch = null
+            privacyNow = false to false
+            if (::island.isInitialized) island.setPrivacy(false, false)
+        } else if (want && ::island.isInitialized) {
+            island.setPrivacy(privacyNow.first, privacyNow.second)
+        }
     }
 
     // ---------------------------------------------------------------- stopwatch in the island
@@ -1015,6 +1047,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        privacyWatch?.stop(); privacyWatch = null
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(rotationListener) }
         GameState.unlisten(gameListener)
         GameState.appListeners -= appMoodListener
@@ -1140,7 +1173,7 @@ class MainActivity : Activity() {
             island.faceOn = settings.islandFace
             overlayIsland?.faceOn = settings.islandFace
             island.configureFace(settings)
-            island.idleTools = if (settings.islandTools) ({ idleTools() }) else null
+            island.idleTools = if (settings.islandTools && settings.islandStyle != "lens") ({ idleTools() }) else null
             root.post { setupTapZone() }
             overlayIsland?.idleTools = island.idleTools
             applyIslandLook()
@@ -1274,6 +1307,7 @@ class MainActivity : Activity() {
         overlayIsland = ov; overlayRoot = holder; overlayWm = wm; overlayLp = lp
         ov.gameQuiet = GameState.playing
         island.mirror = ov
+        ov.setPrivacy(privacyNow.first, privacyNow.second)
         for (a in island.snapshot()) ov.put(a)
         // It may already be showing (Gilbert, music…): make sure it takes taps over other apps right away.
         holder.post { ov.onShownChanged?.invoke(ov.shownNow()) }
@@ -1768,7 +1802,7 @@ class MainActivity : Activity() {
             // Same maths as the Settings preview (IslandGeometry), so the preview is exactly where it lands.
             val spot = IslandGeometry.place(resources.displayMetrics.density, screenW, bars.top, cut, camRect,
                 settings.islandPlacement, settings.islandOnCamera, settings.islandX, settings.islandNudge,
-                settings.islandCamDx, settings.islandCamDy, settings.islandScale)
+                settings.islandCamDx, settings.islandCamDy, settings.islandScale, IslandGeometry.idleSizeDp(settings).second, IslandGeometry.idleSizeDp(settings).first)
             val islandTop = spot.top
             islandOnCam = spot.onCamera
             if (::island.isInitialized) island.offsetX = spot.offsetX

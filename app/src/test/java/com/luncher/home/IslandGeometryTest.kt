@@ -88,4 +88,12 @@ class IslandGeometryTest {
         val s = IslandGeometry.place(d, 1570, 0, 0, null as FloatArray?, "statusbar", true, 150, 0, 0, 0, 100)
         assertEquals(300f, s.offsetX, 0.01f)
     }
+
+    @Test fun roundIslandIsCentredOnTheCamera() {
+        // A 36 × 36 dp lens and a 46 dp Gilbert orb both put the camera in their middle.
+        val lens = IslandGeometry.place(d, w, status, status, floatArrayOf(360f, 80f), "below", true, 0, 0, 0, 0, 100, 36, 36)
+        assertEquals(80 - 36, lens.top)
+        val orb = IslandGeometry.place(d, w, status, status, floatArrayOf(360f, 80f), "below", true, 0, 0, 0, 0, 100, 46, 46)
+        assertEquals(80 - 46, orb.top)
+    }
 }

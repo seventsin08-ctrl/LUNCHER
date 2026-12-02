@@ -420,6 +420,8 @@ class DynamicIsland(
                 // Long-press a live activity: it expands into its full panel.
                 if (!expanded && current() != null) { expand(); return }
                 if (expanded) { collapse(); onVolume(); return }
+                // Locked in place (Settings › Dynamic Island › Lock Position): no moving, just the volume.
+                if (locked) { if (overlayMode) collapse(); onVolume(); return }
                 // Over other apps: hold and drag to move the island out of the way (the whole window moves).
                 if (overlayMode && onWindowDrag != null) {
                     windowDragging = true
@@ -532,6 +534,18 @@ class DynamicIsland(
     var anim = "spring"
     /** Sideways position (px) from the centre. */
     var offsetX = 0f
+    /** Locked in place: long-press doesn't move it (on the Home Screen or over apps). */
+    var locked = false
+        set(v) { field = v; mirror?.locked = v }
+    private val sheen = IslandSheen(act.resources.displayMetrics.density)
+    /** Privacy dots: orange = microphone in use, green = a camera in use (by any app). */
+    fun setPrivacy(mic: Boolean, cam: Boolean) {
+        mirror?.setPrivacy(mic, cam)
+        if (sheen.mic == mic && sheen.cam == cam) return
+        sheen.mic = mic; sheen.cam = cam
+        pill.foreground = sheen
+        sheen.invalidateSelf(); pill.invalidate()
+    }
     /** Called after you long-press and drag the island somewhere new (dx, dy in px). */
     var onMoved: ((Float, Float) -> Unit)? = null
 
@@ -549,9 +563,14 @@ class DynamicIsland(
                 "glass" -> { setColor(Color.argb(if (expanded) 248 else 175, 18, 18, 20)); setStroke(maxOf(1, dp(1)), Color.argb(80, 255, 255, 255)) }
                 "outline" -> { setColor(Color.BLACK); setStroke(maxOf(2, dp(2)), ThemeEngine.alpha(ThemeEngine.accent, 220)) }
                 "color" -> setColor(IconFactory.blend(Color.BLACK, ThemeEngine.accent, 0.38f))
+                // Lens: deep glass, almost black in the middle so the camera disappears into it.
+                "lens" -> { setColor(Color.argb(if (expanded) 250 else 235, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
                 else -> setColor(Color.BLACK)
             }
         }
+        sheen.lens = style == "lens"
+        pill.foreground = sheen
+        sheen.invalidateSelf()
         if (!expanded && !dragging && !toolsMode) {
             pill.pivotY = 0f
             pill.scaleX = sizeScale; pill.scaleY = sizeScale
@@ -819,6 +838,7 @@ class DynamicIsland(
         toolsOn && toolsOpen -> dp(16) + toolCount * dp(34)
         faceOn -> dp(faceSize)           // a round island with Gilbert
         toolsOn -> camera?.let { maxOf(dp(46), it.width() + dp(22)) } ?: dp(48)   // tucked around the front camera
+        style == "lens" -> dp(36)        // the small round glass lens around the camera
         else -> dp(118)
     }
     private fun idleH() = if (faceOn && !(toolsOn && toolsOpen)) dp(faceSize) else if (toolsOn && !toolsOpen) camera?.let { maxOf(dp(32), it.height() + dp(14)) } ?: dp(36) else dp(36)

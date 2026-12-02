@@ -112,7 +112,7 @@ object FeatureLayoutEditor {
         val scr = DeviceScreen.read(act)
         val spotNow = {
             IslandGeometry.place(dm.density, W.toInt(), scr.statusTop, scr.cutTop, scr.camera,
-                s.islandPlacement, s.islandOnCamera, s.islandX, s.islandNudge, s.islandCamDx, s.islandCamDy, s.islandScale)
+                s.islandPlacement, s.islandOnCamera, s.islandX, s.islandNudge, s.islandCamDx, s.islandCamDy, s.islandScale, IslandGeometry.idleSizeDp(s).second, IslandGeometry.idleSizeDp(s).first)
         }
         val placeIsland = {
             val sp = spotNow()
@@ -121,6 +121,10 @@ object FeatureLayoutEditor {
                 .y((sp.top + realH / 2f) * f - ih / 2f).setDuration(220).start(); Unit
         }
         draggable(island, placeIsland) { x, y ->
+            if (s.islandLocked) {
+                android.widget.Toast.makeText(act, "The island is locked (Settings › Dynamic Island › Lock Position)", android.widget.Toast.LENGTH_SHORT).show()
+                return@draggable
+            }
             // x, y = new centre in real px; move the saved position by the difference.
             val sp = spotNow()
             val realH = dp(IslandGeometry.PILL_H_DP.toFloat()) * s.islandScale / 100f

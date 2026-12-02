@@ -81,13 +81,14 @@ class IslandPreview(ctx: Context) : FrameLayout(ctx) {
                 "glass" -> { setColor(Color.argb(175, 18, 18, 20)); setStroke(maxOf(1, dp(1)), Color.argb(80, 255, 255, 255)) }
                 "outline" -> { setColor(Color.BLACK); setStroke(maxOf(2, dp(2)), ThemeEngine.alpha(ThemeEngine.accent, 220)) }
                 "color" -> setColor(IconFactory.blend(Color.BLACK, ThemeEngine.accent, 0.38f))
+                "lens" -> { setColor(Color.argb(235, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
                 else -> setColor(Color.BLACK)
             }
         }
         // Exactly where the real island goes (same maths as the Home Screen), camera included.
         val spot = IslandGeometry.place(resources.displayMetrics.density, screen.widthPx, if (statusTop > 0) statusTop else screen.statusTop,
             if (cutTop > 0) cutTop else screen.cutTop, screen.camera,
-            placement, s.islandOnCamera, x, nudge, s.islandCamDx, s.islandCamDy, scale)
+            placement, s.islandOnCamera, x, nudge, s.islandCamDx, s.islandCamDy, scale, IslandGeometry.idleSizeDp(s).second, IslandGeometry.idleSizeDp(s).first)
         offX = spot.offsetX
         val lp = pill.layoutParams as LayoutParams
         lp.topMargin = spot.top

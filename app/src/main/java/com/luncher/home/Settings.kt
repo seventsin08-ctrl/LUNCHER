@@ -623,6 +623,14 @@ class Settings(ctx: Context) {
     var islandAppsDy: Int
         get() = p.getInt("s_isl_apps_dy", 0)
         set(v) { p.edit().putInt("s_isl_apps_dy", v).apply() }
+    /** Lock the island in place: long-press no longer moves it (Home Screen and over apps). */
+    var islandLocked: Boolean
+        get() = p.getBoolean("s_isl_locked", true)
+        set(v) = put("s_isl_locked", v)
+    /** iPhone-style privacy dots in the island: orange = microphone in use, green = camera in use. */
+    var islandPrivacyDots: Boolean
+        get() = p.getBoolean("s_isl_privacy", true)
+        set(v) = put("s_isl_privacy", v)
     /** Where you dragged the island over apps with the phone turned sideways (dp from top centre). */
     var islandLandDx: Int
         get() = p.getInt("s_isl_land_dx", 0)
