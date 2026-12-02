@@ -633,7 +633,18 @@ class DynamicIsland(
         pill.postDelayed({ if (activities[a.id] === a) removeLocal(a.id) }, ms)
     }
 
-    private fun visibleList() = activities.values.filter { it.id !in hidden }
+    /**
+     * While a game is on screen the island steps aside (like iPhone): only music and notification
+     * pop-ups may show. With nothing to show it fades away, and it fades back in when a
+     * notification arrives; music keeps it on screen.
+     */
+    var gameQuiet = false
+        set(v) { if (field != v) { field = v; if (v && expanded) collapse(animate = false); refresh() } }
+
+    private fun allowedNow(a: IslandActivity) = !gameQuiet || a.media != null || a.id == "note" || a.id == "timerdone" ||
+        a.id.startsWith("ongoing:call:") || a.id.startsWith("ongoing:assistant:")
+
+    private fun visibleList() = activities.values.filter { it.id !in hidden && allowedNow(it) }
 
     private fun cycle(dir: Int) {
         val list = visibleList()
@@ -691,7 +702,7 @@ class DynamicIsland(
     private fun refresh() {
         val a = current()
         if (a?.media == null) useBeats(false)
-        if (!enabled || (a == null && !alwaysShow && !toolsOn && !faceOn)) {
+        if (!enabled || (a == null && (gameQuiet || (!alwaysShow && !toolsOn && !faceOn)))) {
             toolsRow.visibility = View.GONE
             if (expanded) collapse(animate = false)
             if (pill.visibility == View.VISIBLE) {

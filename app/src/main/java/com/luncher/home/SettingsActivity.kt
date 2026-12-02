@@ -157,7 +157,7 @@ class SettingsActivity : Activity() {
         list.addView(simple, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
         val adj = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
         button(adj, "Adjust the Features…", 0xFF0A84FF.toInt()) { rootFrame?.let { FeatureLayoutEditor.show(this, it, s) { rebuild() } } }
-        info(adj, "Drag the Dynamic Island, Sidebar, Side Island and Game Ball on a live phone preview.")
+        info(adj, "Drag the Dynamic Island, Sidebar and Side Island on a live phone preview.")
         list.addView(adj, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(18) })
         // Like iPhone's "Finish Setting Up": shows until everything the launcher needs is allowed.
         val missing = Setup.items(this).count { !it.allowed(this) }
@@ -681,6 +681,10 @@ class SettingsActivity : Activity() {
         }
         segment(isl, "Position", listOf("statusbar" to "In Status Bar", "below" to "Below Status Bar"),
             s.islandPlacement) { s.islandPlacement = it; pv?.placement = it; previewChanged() }
+        toggle(isl, "Centre on Camera", "The island sits around the front camera: the camera is in the middle of the pill " +
+            "(uses the camera position your phone reports, e.g. the vivo Y31's centred notch). Turn off to place it yourself", s.islandOnCamera) {
+            s.islandOnCamera = it; previewChanged()
+        }
         slider(isl, "Move Up / Down", -20, 200, s.islandNudge.coerceIn(-20, 200), { if (it > 0) "+$it" else "$it" },
             live = { pv?.nudge = it; previewChanged() }) { s.islandNudge = it; pv?.nudge = it; previewChanged() }
         slider(isl, "Move Left / Right", -150, 150, s.islandX.coerceIn(-150, 150), { if (it > 0) "+$it" else "$it" },
@@ -705,21 +709,7 @@ class SettingsActivity : Activity() {
             toggle(side2, "Volume", "Volume buttons on the Home Screen show a slider here", s.sideShowVolume) { s.sideShowVolume = it }
             toggle(side2, "Silent & Ring", "When you switch between Ring, Vibrate and Silent", s.sideShowRinger) { s.sideShowRinger = it }
             toggle(side2, "Focus", "When a Focus mode turns on or off", s.sideShowFocus) { s.sideShowFocus = it }
-            toggle(side2, "Messages", "New messages slide out with the app icon, sender and text (tap to open, swipe left to dismiss)",
-                s.sideMessages) { s.sideMessages = it; rebuild() }
-            if (s.sideMessages) {
-                toggle(side2, "Chat Window", "A small window beside the side island with the app's logo and the latest " +
-                    "messages — scroll to read, tap to open the chat", s.sideChatCard) { s.sideChatCard = it }
-                segment(side2, "Messages From", listOf("all" to "All Apps", "chosen" to "Chosen Apps"), s.sideMsgMode) {
-                    s.sideMsgMode = it
-                }
-                button(side2, "Choose Message Apps (${s.sideMsgApps.size})…", 0xFF0A84FF.toInt()) {
-                    chooseApps("Messages From", launchableApps(), s.sideMsgApps) { chosen ->
-                        s.sideMsgApps = chosen
-                        if (chosen.isNotEmpty()) s.sideMsgMode = "chosen"
-                    }
-                }
-            }
+            info(side2, "New messages and notifications now pop up in the top Dynamic Island.")
             toggle(side2, "Recent Apps", "An extension under the chat button: your recently used apps — scroll it and tap one " +
                 "to switch apps quickly", s.sideRecents) { s.sideRecents = it }
             toggle(side2, "Headphones", "Your connected earbuds, AirPods, headset or wired headphones — with battery — " +
@@ -963,13 +953,10 @@ class SettingsActivity : Activity() {
 
         // ---------------- Sidebar
         val side = section("SIDEBAR")
-        toggle(side, "Hide Islands While Gaming", "When a game is on screen, the Dynamic Island, side island, chat windows " +
-            "and pop-ups disappear (the Sidebar stays). Needs the Accessibility Helper", s.gameHide) { s.gameHide = it }
+        toggle(side, "Hide Islands While Gaming", "When a game is on screen, the side island and chat windows disappear and the " +
+            "Dynamic Island fades away — it comes back for notifications and stays while music plays. Needs the Accessibility Helper", s.gameHide) { s.gameHide = it }
         toggle(side, "Small Window While Gaming", "Apps you open from the Sidebar during a game open in a small floating " +
             "window over it (if your phone supports small windows)", s.gameSmallWindow) { s.gameSmallWindow = it }
-        toggle(side, "Game Ball", "While gaming, a small movable orb replaces the Sidebar handle (so it never clashes with " +
-            "the phone's own game panel). Tap it to choose who may pop up during games, see missed messages and open " +
-            "your Sidebar apps in a small window", s.gameBall) { s.gameBall = it; SidebarService.sync(this) }
         segment(side, "Sidebar Columns", listOf("1" to "1 Column", "2" to "2 Columns"), s.sidebarCols.toString()) {
             s.sidebarCols = it.toInt(); SidebarService.sync(this)
         }

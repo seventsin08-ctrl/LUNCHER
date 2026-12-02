@@ -50,6 +50,7 @@ object IslandServices {
         Triple("navigation", "Navigation", "Turn-by-turn directions from Maps, Waze…"),
         Triple("clock", "Clock", "In-progress timers, stopwatches and snoozed alarms"),
         Triple("call", "Calls", "Ongoing calls with hang-up and speaker buttons"),
+        Triple("assistant", "AI talking", "ChatGPT, Gemini Live, Claude, Copilot… while their voice mode is on"),
         Triple("recording", "Record audio & screen", "Voice and screen recorders while recording"),
         Triple("progress", "Transfers & downloads", "Downloads, uploads, file sharing and backups"),
         Triple("workout", "Sport", "Workouts and runs from fitness apps"),
@@ -62,6 +63,18 @@ object IslandServices {
         "com.sec.android.app.clockpackage", "com.oneplus.deskclock", "com.coloros.alarmclock",
         "com.miui.clock", "com.huawei.deskclock"
     )
+    /** AI assistants with a voice mode that keeps an ongoing notification while it talks / listens. */
+    val aiPkgs = mapOf(
+        "com.openai.chatgpt" to "ChatGPT",
+        "com.google.android.apps.bard" to "Gemini",
+        "com.google.android.googlequicksearchbox" to "Gemini",
+        "com.anthropic.claude" to "Claude",
+        "com.microsoft.copilot" to "Copilot",
+        "ai.perplexity.app.android" to "Perplexity",
+        "com.deepseek.chat" to "DeepSeek",
+        "ai.x.grok" to "Grok",
+        "com.meta.metaai" to "Meta AI"
+    )
     private val navPkgs = setOf(
         "com.google.android.apps.maps", "com.waze", "com.here.app.maps", "com.sygic.aura",
         "com.mapswithme.maps.pro", "app.organicmaps", "net.osmand", "com.grabtaxi.passenger"
@@ -73,8 +86,11 @@ object IslandServices {
         if (sbn.packageName == own) return null
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         val ex = n.extras ?: return null
-        if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null // music has its own player
         val ongoing = sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+        // An AI voice conversation (ChatGPT voice, Gemini Live…) shows as "AI talking", even if
+        // the app also uses a media session for its voice.
+        if (sbn.packageName in aiPkgs && ongoing) return "assistant"
+        if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null // music has its own player
         val cat = n.category
         val pkg = sbn.packageName
         val words = (ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty() + " " +

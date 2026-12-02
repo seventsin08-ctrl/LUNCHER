@@ -640,6 +640,14 @@ class MainActivity : Activity() {
             // hello → a short tour of the features → what changed in this update
             root.postDelayed({ showHello { WhatsNew.showTour(this, root) { if (cur > 0) WhatsNew.show(this, root, from, cur) } } }, 300)
         }
+        // 188: every notification pops up in the top Dynamic Island, the island sits on the camera,
+        // and the dual (split) island is on. Applied once; the user can change them again after.
+        if (!prefs.getBoolean("mig_188_island", false)) {
+            settings.notifStyle = "launcher"
+            settings.islandOnCamera = true
+            settings.setIos("split", true)
+            prefs.edit().putBoolean("mig_188_island", true).apply()
+        }
         registerReceivers()
         appliedVersion = settings.version
         reloadApps()
@@ -922,7 +930,10 @@ class MainActivity : Activity() {
     private val gameListener: () -> Unit = { mainHandler.post { applyGameState() } }
     private fun applyGameState() {
         val g = GameState.playing
-        overlayRoot?.visibility = if (g) View.GONE else View.VISIBLE
+        // The island stays available over games but steps aside: it fades away when idle,
+        // fades back in for notifications, and stays while music is playing.
+        overlayRoot?.visibility = View.VISIBLE
+        overlayIsland?.gameQuiet = g
         tapZone?.setHidden(g || searchingNow)
         if (::sideHud.isInitialized) runCatching { if (g) sideHud.dismiss() else sideHud.rest() }
     }
@@ -1172,7 +1183,7 @@ class MainActivity : Activity() {
         if (runCatching { wm.addView(holder, lp) }.isFailure) return
         DragPass.watch(wm, holder)
         overlayIsland = ov; overlayRoot = holder; overlayWm = wm; overlayLp = lp
-        if (GameState.playing) holder.visibility = View.GONE
+        ov.gameQuiet = GameState.playing
         island.mirror = ov
         for (a in island.snapshot()) ov.put(a)
         // It may already be showing (Gilbert, music…): make sure it takes taps over other apps right away.
@@ -1252,8 +1263,21 @@ class MainActivity : Activity() {
 
     private val ringerReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            val mode = getSystemService(android.media.AudioManager::class.java).ringerMode
+            if (::island.isInitialized && settings.island) {
+                // iPhone-style: the island shows Silent / Ring with a little bell when you switch.
+                val (icon, tint, title) = when (mode) {
+                    android.media.AudioManager.RINGER_MODE_NORMAL -> Triple(R.drawable.ic_cc_bell, Color.WHITE, "Ring")
+                    android.media.AudioManager.RINGER_MODE_VIBRATE -> Triple(R.drawable.ic_cc_bell_off, 0xFFFF9F0A.toInt(), "Vibrate")
+                    else -> Triple(R.drawable.ic_cc_bell_off, 0xFFFF453A.toInt(), "Silent")
+                }
+                island.flash(IslandActivity("ringer", null, icon, tint, title, "", if (mode == android.media.AudioManager.RINGER_MODE_NORMAL) "On" else "Off",
+                    false, tint), 2200)
+                haptic(root, HapticFeedbackConstants.CONTEXT_CLICK)
+                return
+            }
             if (!settings.sideHud || !settings.sideShowRinger || !::sideHud.isInitialized) return
-            when (getSystemService(android.media.AudioManager::class.java).ringerMode) {
+            when (mode) {
                 android.media.AudioManager.RINGER_MODE_NORMAL ->
                     sideHud.status(listOf(R.drawable.ic_cc_bell to Color.WHITE), "RING")
                 android.media.AudioManager.RINGER_MODE_VIBRATE ->
@@ -1294,6 +1318,14 @@ class MainActivity : Activity() {
                 am.ringerMode = if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL)
                     android.media.AudioManager.RINGER_MODE_VIBRATE else android.media.AudioManager.RINGER_MODE_NORMAL
             }
+        }
+        list += QuickAction(R.drawable.ic_qa_timer, "Timer", { TimerState.running }) {
+            if (::island.isInitialized) island.collapse()
+            root.postDelayed({ showTimerPopup() }, 160)
+        }
+        list += QuickAction(R.drawable.ic_qa_tasks, "Tasks", { IosWidgets.loadReminders(this).any { !it.second } }) {
+            if (::island.isInitialized) island.collapse()
+            root.postDelayed({ showTasksPanel() }, 160)
         }
         list += QuickAction(R.drawable.ic_cc_game, "Game Mode", { settings.gameMode }) { toggleGameMode() }
         list += QuickAction(R.drawable.ic_cc_lock, "Lock Screen", { false }) {
@@ -1351,6 +1383,14 @@ class MainActivity : Activity() {
         val list = ArrayList<QuickAction>()
         list += QuickAction(R.drawable.ic_cc_flashlight, "Flashlight", { torchOn }) { setTorch(!torchOn) }
         list += QuickAction(R.drawable.ic_cc_moon, "Focus", { focusId != null }) { island.collapse(); showFocusSheet() }
+        list += QuickAction(R.drawable.ic_qa_timer, "Timer", { TimerState.running }) {
+            if (::island.isInitialized) island.collapse()
+            root.postDelayed({ showTimerPopup() }, 160)
+        }
+        list += QuickAction(R.drawable.ic_qa_tasks, "Tasks", { IosWidgets.loadReminders(this).any { !it.second } }) {
+            if (::island.isInitialized) island.collapse()
+            root.postDelayed({ showTasksPanel() }, 160)
+        }
         list += QuickAction(R.drawable.ic_cc_bell_off, "Silent", { am.ringerMode != android.media.AudioManager.RINGER_MODE_NORMAL }) {
             runCatching {
                 am.ringerMode = if (am.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL)
@@ -1571,7 +1611,15 @@ class MainActivity : Activity() {
             val band = if (cut > 0) cut else bars.top
             val base = if (settings.islandPlacement == "statusbar") ((band - dp(36)) / 2).coerceAtLeast(dp(3))
                 else bars.top + dp(4)
-            val islandTop = (base + dp(settings.islandNudge)).coerceAtLeast(dp(2))
+            val camRect = if (Build.VERSION.SDK_INT >= 28) insets.toWindowInsets()?.displayCutout?.boundingRects
+                ?.filter { it.top <= dp(4) && it.height() < dp(80) }?.minByOrNull { kotlin.math.abs(it.centerX() - root.width / 2) } else null
+            val pillH = (dp(36) * settings.islandScale / 100f).toInt()
+            // The camera sits in the middle of the pill: same vertical centre, same horizontal centre.
+            val onCamera = settings.islandOnCamera && camRect != null
+            val islandTop = if (onCamera) (camRect!!.centerY() - pillH / 2).coerceAtLeast(dp(2))
+                else (base + dp(settings.islandNudge)).coerceAtLeast(dp(2))
+            if (::island.isInitialized) island.offsetX = dp(settings.islandX).toFloat() +
+                (if (onCamera) camRect!!.exactCenterX() - root.width / 2f else 0f)
             // Only push the Home Screen down when the island sits near the top; lower down it floats.
             val islandBottom = islandTop + (dp(36) * settings.islandScale / 100f).toInt()
             // Gilbert (the small orb) floats over the Home Screen — moving him never shifts your apps.
@@ -6000,14 +6048,19 @@ class MainActivity : Activity() {
                 "clock" -> 0xFFFF9F0A.toInt()
                 "recording" -> 0xFFFF453A.toInt()
                 "workout" -> 0xFFA7F432.toInt()
+                "assistant" -> 0xFFBF5AF2.toInt()
                 else -> 0xFF0A84FF.toInt()
             }
             val acts = ArrayList<Pair<String, () -> Unit>>()
             for ((name, pi) in o.actions) acts += name to { IslandServices.send(this, pi) }
             o.contentIntent?.let { pi -> acts += "Open" to { IslandServices.send(this, pi) } }
             if (o.chronoBase > 0) ticking = true
+            // AI voice: the app's name and a live waveform while it talks or listens.
+            val ai = o.type == "assistant"
+            val title = if (ai) IslandServices.aiPkgs[o.pkg] ?: app?.label ?: o.title else o.title
+            val sub = if (ai) o.text.ifBlank { "Talking…" } else o.text
             island.put(IslandActivity("ongoing:${o.type}:${o.key}", app?.icon, R.drawable.ic_bolt, accent,
-                o.title, o.text, o.trailing(), o.type == "recording", accent, acts.take(4)))
+                title, sub, if (ai) null else o.trailing(), o.type == "recording" || ai, accent, acts.take(4)))
         }
         if (ticking && (isActive || overlayIsland != null)) mainHandler.postDelayed(ongoingTicker, 1000)
     }
@@ -6448,6 +6501,25 @@ class MainActivity : Activity() {
     }
 
     /** Live Activity: the running timer counts down in the Dynamic Island. */
+    /** Tasks from the island: tick them off, or add one, without leaving what you're doing. */
+    private fun showTasksPanel() {
+        if (menuLayer != null) dismissMenu(immediate = true)
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = Glass.folder(this@MainActivity, 30f)
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        var dialog: FolderDialog? = null
+        panel.addView(IosWidgets.reminders(this, 8) { dialog?.dismiss(); addReminder() },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        dialog = folderDialog(panel, 0.88f)
+        if (anim > 0f) {
+            panel.alpha = 0f
+            Motion.scaleTo(panel, 1f, Motion.BOUNCY, start = 0.72f)
+            Motion.alphaTo(panel, 1f, Motion.SNAPPY)
+        }
+    }
+
     private fun refreshIslandTimer() {
         if (!::island.isInitialized) return
         if (TimerState.running) {
@@ -6784,8 +6856,26 @@ class MainActivity : Activity() {
                 "$batteryLevel%", false, 0xFF30D158.toInt()
             ), 4500)
         }
+        if (::island.isInitialized) {
+            val warnAt = listOf(20, 10, 5).firstOrNull { batteryLevel <= it }
+            if (!batteryCharging && warnAt != null && lastLowWarn != warnAt) {
+                lastLowWarn = warnAt
+                haptic(root, HapticFeedbackConstants.LONG_PRESS)
+                island.flash(IslandActivity("lowbattery", null, R.drawable.ic_cc_battery, 0xFFFF453A.toInt(), "Low Battery",
+                    "$batteryLevel% remaining", "$batteryLevel%", false, 0xFFFF453A.toInt()), 5000)
+            }
+            if (batteryCharging) lastLowWarn = null
+            if (batteryCharging && batteryLevel >= 100 && !fullShown) {
+                fullShown = true
+                island.flash(IslandActivity("charged", null, R.drawable.ic_bolt, 0xFF30D158.toInt(), "Fully Charged",
+                    "", "100%", false, 0xFF30D158.toInt()), 4000)
+            }
+            if (!batteryCharging) fullShown = false
+        }
         wasCharging = batteryCharging
     }
+    private var lastLowWarn: Int? = null
+    private var fullShown = false
 
     // ================================================================ iPhone features (Ios.kt)
 

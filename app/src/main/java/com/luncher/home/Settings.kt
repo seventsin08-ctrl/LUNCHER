@@ -194,7 +194,7 @@ class Settings(ctx: Context) {
         set(v) = put("s_side_rest", v)
     /** New messages pop out of the side island instead of the top island. */
     var sideMessages: Boolean
-        get() = p.getBoolean("s_side_msgs", true)
+        get() = false // since 188 every notification pops up in the top Dynamic Island
         set(v) = put("s_side_msgs", v)
 
     var sideShowVolume: Boolean
@@ -395,7 +395,7 @@ class Settings(ctx: Context) {
         set(v) = put("s_game_hide", v)
     /** While gaming: a movable ball (like Gilbert) with game tools, instead of the Sidebar handle. */
     var gameBall: Boolean
-        get() = p.getBoolean("s_game_ball", true)
+        get() = false // the floating game ball (round orb) was removed in 188
         set(v) = put("s_game_ball", v)
     /** Which pop-ups may show while gaming: "all", "priority" (Gilbert's Priority apps) or "off". */
     var gamePopups: String
@@ -586,6 +586,10 @@ class Settings(ctx: Context) {
         set(v) = put("s_isl_x", v)
 
     /** statusbar = in the status bar like iPhone · below = under the status bar */
+    /** Centre the island on the front camera (the camera sits in the middle of the pill). */
+    var islandOnCamera: Boolean
+        get() = p.getBoolean("s_isl_on_camera", true)
+        set(v) = put("s_isl_on_camera", v)
     var islandPlacement: String
         get() = p.getString("s_isl_place", "below") ?: "below"
         set(v) = put("s_isl_place", v)
