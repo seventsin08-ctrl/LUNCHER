@@ -23,7 +23,8 @@ object WhatsNew {
     val notes: Map<Int, List<String>> = linkedMapOf(
         188 to listOf("📱 Hold an app on the Home Screen or dock: it lifts and its menu opens right on it, like iPhone and Android",
             "🗑 Quick buttons at the top of the menu: App Info, Uninstall (Android asks to confirm), Remove and Edit — Uninstall hides for built-in apps",
-            "✋ Keep holding and move your finger to pick the app up and drag it, as before"),
+            "✋ Keep holding and move your finger to pick the app up and drag it, as before",
+            "📐 App Library: groups are now even squares with the icons centred, equal space between the two columns, and edges lined up with the search bar"),
         187 to listOf("🗑 Removed for good: the old data-center system — its edge tab, the data-file drag from the side island, its sidebar button, voice commands and the information it had stored on the phone (deleted on first launch)",
             "📱 Landscape: the side island, sidebar (including the always-on one over apps) and tools strip now stay away the whole time it shows — even when the volume changes or a message arrives — and come back after",
             "📱 Landscape: the status and navigation bars stay hidden (they re-hide if something brings them back)",

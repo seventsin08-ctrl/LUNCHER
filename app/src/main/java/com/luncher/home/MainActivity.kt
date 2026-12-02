@@ -6525,47 +6525,55 @@ class MainActivity : Activity() {
     private fun buildLibraryFolders(): View {
         val groups = AppCategories.build(this, allApps, recentKeys())
         val grid = GridLayout(this).apply { columnCount = 2 }
-        val half = (resources.displayMetrics.widthPixels - dp(32) - dp(16)) / 2
-        val big = (half - dp(12) * 2 - dp(20)) / 2
-        for ((name, apps) in groups) {
+        groups.forEachIndexed { index, (name, apps) ->
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
-            val box = GridLayout(this).apply {
-                columnCount = 2
+            // A square glass card sized from the column it actually gets, with its four
+            // quadrants laid out evenly, so the icons are centred on every screen width.
+            val box = Quad2x2(this, pad = dp(12), gap = dp(10)).apply {
                 background = Glass.panel(this@MainActivity, 26f)
-                setPadding(dp(12), dp(12), dp(12), dp(12))
             }
             val showBig = if (apps.size <= 4) apps.size else 3
             for (k in 0 until showBig) {
                 val a = apps[k]
                 val iv = ImageView(this).apply {
                     setImageBitmap(a.icon)
+                    scaleType = ImageView.ScaleType.FIT_CENTER
                     outlineProvider = roundedOutline(); clipToOutline = true
                     contentDescription = a.label
                     setOnClickListener { launch(a, it) }
                     setOnLongClickListener { showAppMenu(a, it); true }
                 }
                 iv.setOnTouchListener(pressEffect(iv))
-                box.addView(iv, GridLayout.LayoutParams().apply { width = big; height = big; setMargins(dp(5), dp(5), dp(5), dp(5)) })
+                box.addView(iv)
             }
             if (apps.size > 4) {
-                val mini = GridLayout(this).apply {
-                    columnCount = 2
+                // Fourth quadrant: four small icons in the same 2×2 rhythm; tap to open the group.
+                val mini = Quad2x2(this, pad = dp(3), gap = dp(5)).apply {
+                    contentDescription = "More in $name"
                     setOnClickListener { showLibraryFolder(name, apps) }
                 }
-                val small = (big - dp(6)) / 2
                 for (a in apps.drop(3).take(4)) {
                     mini.addView(ImageView(this).apply {
-                        setImageBitmap(a.icon); outlineProvider = roundedOutline(); clipToOutline = true
-                    }, GridLayout.LayoutParams().apply { width = small; height = small; setMargins(dp(1), dp(1), dp(1), dp(1)) })
+                        setImageBitmap(a.icon); scaleType = ImageView.ScaleType.FIT_CENTER
+                        outlineProvider = roundedOutline(); clipToOutline = true
+                        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                    })
                 }
                 mini.setOnTouchListener(pressEffect(mini))
-                box.addView(mini, GridLayout.LayoutParams().apply { width = big; height = big; setMargins(dp(5), dp(5), dp(5), dp(5)) })
+                box.addView(mini)
             }
-            cell.addView(box)
+            val left = index % 2 == 0
+            cell.addView(box, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                // 16dp between the two columns; outer edges line up with the search field.
+                if (left) marginEnd = dp(8) else marginStart = dp(8)
+            })
             cell.addView(TextView(this).apply {
                 text = name; setTextColor(Color.WHITE); textSize = 12f; gravity = Gravity.CENTER
+                maxLines = 1; ellipsize = TextUtils.TruncateAt.END
                 setShadowLayer(6f, 0f, 1f, 0x99000000.toInt()); setPadding(0, dp(6), 0, dp(12))
                 setOnClickListener { showLibraryFolder(name, apps) }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+                if (left) marginEnd = dp(8) else marginStart = dp(8)
             })
             grid.addView(cell, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED),
                 GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0 })
