@@ -217,6 +217,9 @@ class MainActivity : Activity() {
     private var widgetDrag: WidgetDragState? = null
     private var activeResizeHandle: Pair<View, View.OnTouchListener>? = null
     private var pendingHomeHold: Runnable? = null
+    /** App whose long-press menu is open while the finger is still down; moving it starts a drag. */
+    private var menuHold: Triple<AppInfo, Boolean, View>? = null
+    private var menuHoldCancelled = false
     private var holdX = 0f
     private var holdY = 0f
     private var previewOrder: List<String>? = null
@@ -817,6 +820,28 @@ class MainActivity : Activity() {
                 MotionEvent.ACTION_UP -> if (drag != null) endDrag(ev.rawX, ev.rawY)
                     else endWidgetDrag(ev.rawX, ev.rawY)
                 MotionEvent.ACTION_CANCEL -> if (drag != null) cancelDrag() else cancelWidgetDrag()
+            }
+            return true
+        }
+        menuHold?.let { (app, fromDock, source) ->
+            if (!menuHoldCancelled) {
+                // The pages under the menu saw the finger go down; tell them the gesture ended.
+                menuHoldCancelled = true
+                val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                super.dispatchTouchEvent(cancel)
+                cancel.recycle()
+            }
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if (hypot(ev.rawX - holdX, ev.rawY - holdY) > dp(10)) {
+                    menuHold = null
+                    dismissMenu(immediate = true)
+                    if (source.isAttachedToWindow) {
+                        enterEditMode(refresh = false)
+                        startDrag(app, fromDock, source, ev.rawX, ev.rawY)
+                    }
+                }
+                // Lifting the finger keeps the menu open so an action can be tapped.
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> menuHold = null
             }
             return true
         }
@@ -4053,6 +4078,15 @@ class MainActivity : Activity() {
             pendingHomeHold = null
             if (!isActive || overlayOpen() || !source.isAttachedToWindow) return@Runnable
             source.cancelLongPress()
+            val heldApp = if (di != null) dock[di] else if (ai != null) page.apps[ai].first else null
+            if (!editMode && heldApp != null) {
+                // iOS / Android style: the app lifts and its menu (App Info, Uninstall…) opens on it.
+                // Keep holding and move the finger to pick it up and drag it instead.
+                menuHold = Triple(heldApp, di != null, source)
+                menuHoldCancelled = false
+                showAppMenu(heldApp, source, quickActions = true)
+                return@Runnable
+            }
             enterEditMode(refresh = false)
             if (di != null) startDrag(dock[di], true, source, holdX, holdY)
             else if (wi != null) startWidgetDrag(page.widgets[wi], pageIndex, source, holdX, holdY)
@@ -5440,7 +5474,10 @@ class MainActivity : Activity() {
 
     private class MenuItem(val title: String, val destructive: Boolean = false, val action: () -> Unit)
 
-    private fun showContextMenu(anchor: View?, items: List<MenuItem>, lift: Boolean = true) {
+    /** Round button in the row at the top of an app's long-press menu. */
+    private class MenuQuickAction(val title: String, val icon: Int, val destructive: Boolean = false, val action: () -> Unit)
+
+    private fun showContextMenu(anchor: View?, items: List<MenuItem>, lift: Boolean = true, quick: List<MenuQuickAction> = emptyList()) {
         if (menuLayer != null) dismissMenu(immediate = true)
         haptic(anchor ?: root)
 
@@ -5488,6 +5525,45 @@ class MainActivity : Activity() {
             outlineProvider = roundedOutline(14f)
             clipToOutline = true
             elevation = dp(16).toFloat()
+        }
+        if (quick.isNotEmpty()) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                setPadding(dp(6), dp(10), dp(6), dp(8))
+            }
+            for (q in quick) {
+                val tint = if (q.destructive) 0xFFFF453A.toInt() else Color.WHITE
+                val cell = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER_HORIZONTAL
+                    contentDescription = q.title
+                    isClickable = true
+                    background = android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(0x22FFFFFF), null, null
+                    )
+                    setOnClickListener {
+                        dismissMenu()
+                        mainHandler.postDelayed({ q.action() }, dur(140).coerceAtLeast(1))
+                    }
+                }
+                cell.addView(ImageView(this).apply {
+                    setImageResource(q.icon)
+                    imageTintList = android.content.res.ColorStateList.valueOf(tint)
+                    background = Glass.circle(if (q.destructive) 0x33FF453A else 0x26FFFFFF)
+                    setPadding(dp(10), dp(10), dp(10), dp(10))
+                }, LinearLayout.LayoutParams(dp(42), dp(42)))
+                cell.addView(TextView(this).apply {
+                    text = q.title
+                    textSize = 11f
+                    gravity = Gravity.CENTER
+                    maxLines = 1
+                    setTextColor(tint)
+                }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+                row.addView(cell, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            }
+            panel.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            if (items.isNotEmpty()) panel.addView(View(this).apply { setBackgroundColor(0x2EFFFFFF) },
+                LinearLayout.LayoutParams(MATCH_PARENT, maxOf(1, dp(0.6f))))
         }
         items.forEachIndexed { i, item ->
             if (i > 0) panel.addView(View(this).apply { setBackgroundColor(0x2EFFFFFF) },
@@ -5733,7 +5809,7 @@ class MainActivity : Activity() {
         runCatching { startActivity(Intent(this, SettingsActivity::class.java), launchOptions(null)) }
     }
 
-    private fun showAppMenu(app: AppInfo, anchor: View) {
+    private fun showAppMenu(app: AppInfo, anchor: View, quickActions: Boolean = false) {
         if (folderId(app) != null) {
             showContextMenu(anchor, listOf(
                 MenuItem("Open Folder") { openFolder(app) },
@@ -5772,24 +5848,49 @@ class MainActivity : Activity() {
             }
         }
         if (settings.ios("quickglass")) items.addAll(0, appShortcuts(app))
-        items += MenuItem("App Info") {
+        val openInfo = {
             runCatching {
                 startActivity(
                     Intent(SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
+            Unit
         }
-        items += MenuItem("Delete App", destructive = true) {
+        val uninstall = {
+            // Android always shows its own confirmation before anything is removed.
             runCatching {
                 startActivity(
                     Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}"))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
-            }
+            }.onFailure { toast("Android couldn't open the uninstall screen") }
+            Unit
         }
-        showContextMenu(anchor, items)
+        val canUninstall = isUninstallable(app.packageName)
+        if (!quickActions) {
+            items += MenuItem("App Info") { openInfo() }
+            if (canUninstall) items += MenuItem("Delete App", destructive = true) { uninstall() }
+            showContextMenu(anchor, items)
+            return
+        }
+        // Long-press on the Home Screen / dock: quick actions sit on top, like iOS and Android.
+        items.removeAll { it.title == "Edit Home Screen" || it.title == "Remove from Home Screen" }
+        val quick = mutableListOf(MenuQuickAction("App Info", R.drawable.ic_qa_info) { openInfo() })
+        if (canUninstall) quick += MenuQuickAction("Uninstall", R.drawable.ic_qa_trash, destructive = true) { uninstall() }
+        if (inDock) quick += MenuQuickAction("Remove", R.drawable.ic_qa_remove) { setDock(keys - app.key) }
+        else if (!hidden) quick += MenuQuickAction("Remove", R.drawable.ic_qa_remove) { removeFromHome(app, false) }
+        quick += MenuQuickAction("Edit", R.drawable.ic_qa_edit) { enterEditMode() }
+        showContextMenu(anchor, items, quick = quick)
     }
+
+    /** System apps can't be uninstalled by the user (only their updates), so hide the button for them. */
+    private fun isUninstallable(pkg: String): Boolean = runCatching {
+        val info = packageManager.getApplicationInfo(pkg, 0)
+        val system = (info.flags and android.content.pm.ApplicationInfo.FLAG_SYSTEM) != 0
+        val updated = (info.flags and android.content.pm.ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
+        !system || updated
+    }.getOrDefault(true)
 
     private fun showHomeMenu(anchor: View) {
         val items = mutableListOf(
