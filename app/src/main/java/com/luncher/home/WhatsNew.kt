@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        195 to listOf("🛠 Fixed: a faded oval and a rainbow line showed over the open music player. The Lens glass shine and the privacy dots now only show on the small island, never on open panels"),
         194 to listOf("🔒 The island is locked in place again (Lock Position on) — it can't be dragged by accident",
             "🎵 Tap the music in the island and the full player opens right there (tap the song title in the player to open the music app)",
             "⏸ Paused music stays in the island for 10 minutes so you can press play again",

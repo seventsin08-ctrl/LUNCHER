@@ -569,7 +569,7 @@ class DynamicIsland(
                 else -> setColor(Color.BLACK)
             }
         }
-        sheen.lens = style == "lens"
+        sheen.lens = style == "lens" && !expanded
         pill.foreground = sheen
         sheen.invalidateSelf()
         if (!expanded && !dragging && !toolsMode) {

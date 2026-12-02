@@ -33,7 +33,9 @@ class IslandSheen(private val density: Float) : Drawable() {
         if (b.isEmpty) return
         val w = b.width().toFloat(); val h = b.height().toFloat()
         val rad = h / 2f
-        if (lens) {
+        // The glass shine and rainbow rim belong to the small lens / pill only — never on the open
+        // player or any big panel (there it drew a stray oval over the music player).
+        if (lens && h <= 64f * density) {
             // Top highlight: a soft white sheen over the upper half.
             r.set(b.left + w * 0.12f, b.top + h * 0.06f, b.right - w * 0.12f, b.top + h * 0.5f)
             hi.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.argb(70, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
@@ -48,7 +50,8 @@ class IslandSheen(private val density: Float) : Drawable() {
             r.set(b.left + i, b.top + i, b.right - i, b.bottom - i)
             c.drawRoundRect(r, rad - i, rad - i, rim)
         }
-        // Privacy dots sit inside the right end of the island.
+        // Privacy dots sit inside the right end of the small island (not on open panels).
+        if (h > 64f * density) return
         val d = 3.2f * density
         var x = b.right - rad * 0.55f - d
         val y = b.exactCenterY()
