@@ -25,6 +25,7 @@ import kotlin.math.roundToInt
 class IslandDemo(private val act: Activity, private val island: () -> DynamicIsland?) {
     private val main = Handler(Looper.getMainLooper())
     private val started = HashMap<String, Long>()
+    private var deviceFound = false
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).roundToInt()
     private fun since(id: String) = System.currentTimeMillis() - (started[id] ?: System.currentTimeMillis())
     private fun mmss(ms: Long): String { val s = ms / 1000; return "%d:%02d".format(s / 60, s % 60) }
@@ -86,10 +87,11 @@ class IslandDemo(private val act: Activity, private val island: () -> DynamicIsl
             "demo:flight" -> put(act("flight", R.drawable.ic_isl_plane, 0xFF64D2FF.toInt(), "Flight AB123", "Departs 14:05 · gate C5", "2h 10m", 0xFF64D2FF.toInt()))
             "demo:findmy" -> {
                 val found = t > 4000
+                deviceFound = found
                 put(act("findmy", R.drawable.ic_cc_location, 0xFF30D158.toInt(), if (found) "Device Found" else "Finding Device…",
                     if (found) "About 3 m away" else "Searching nearby", null, 0xFF30D158.toInt(),
-                    accessory = { RadarView(it, found = found) },
-                    custom = { a -> IslandViews.big(a, RadarView(a, found = found), if (found) "Device Found" else "Finding Device…",
+                    accessory = { RadarView(it, found = { deviceFound }) },
+                    custom = { a -> IslandViews.big(a, RadarView(a, found = { deviceFound }), if (found) "Device Found" else "Finding Device…",
                         if (found) "About 3 m away" else "Searching nearby", 0xFF30D158.toInt(), true) }))
                 if (found) started.remove(id)
             }
@@ -156,6 +158,7 @@ class IslandDemo(private val act: Activity, private val island: () -> DynamicIsl
 
     fun show() {
         val dialog = Dialog(act)
+        dialog.requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
         val col = LinearLayout(act).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(18), dp(18), dp(18))
@@ -179,7 +182,7 @@ class IslandDemo(private val act: Activity, private val island: () -> DynamicIsl
             "Earbuds connected" to { bluetooth() }, "Sleep Focus" to { focus() },
             "Silent switch" to { silent() }, "Face ID (demo)" to { authDemo(false) },
             "Auth failed (demo)" to { authDemo(false, success = false) }, "Real authentication" to { realAuth() },
-            "Payment (demo)" to { payment() }, "Find device" to { start("demo:findmy") },
+            "Payment (demo)" to { payment() }, "Find device" to { deviceFound = false; island()?.remove("demo:findmy"); start("demo:findmy") },
             "Music + timer + nav" to { multiple() }, "Clear all demos" to { clearAll() },
         )
         for ((name, fn) in items) {

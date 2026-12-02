@@ -43,8 +43,11 @@ abstract class IslandAnim(ctx: Context) : View(ctx) {
 
 /** Circular progress (timer, charging, accessory battery, workout goal). [fraction] is read every frame. */
 class ProgressRingView(ctx: Context, var color: Int, private val fraction: () -> Float, private val tick: Boolean = true) : IslandAnim(ctx) {
-    override val loopMs = if (tick) 1000L else 0L
     private val r = RectF()
+    /** Live rings (timer, stopwatch) redraw twice a second — never every frame. */
+    private val again = object : Runnable { override fun run() { invalidate(); if (isAttachedToWindow) postDelayed(this, 500L) } }
+    override fun onAttachedToWindow() { super.onAttachedToWindow(); if (tick) post(again) }
+    override fun onDetachedFromWindow() { removeCallbacks(again); super.onDetachedFromWindow() }
     override fun onDraw(c: Canvas) {
         val sw = 2.6f * d
         val s = min(width, height) - sw
@@ -72,7 +75,7 @@ class PulseDotView(ctx: Context, private val color: Int = 0xFFFF453A.toInt()) : 
 }
 
 /** Concentric radar rings with a glowing centre (find my device, searching). */
-class RadarView(ctx: Context, private val color: Int = 0xFF30D158.toInt(), var found: Boolean = false) : IslandAnim(ctx) {
+class RadarView(ctx: Context, private val color: Int = 0xFF30D158.toInt(), private val found: () -> Boolean = { false }) : IslandAnim(ctx) {
     override val loopMs = 1800L
     override fun onDraw(c: Canvas) {
         val cx = width / 2f; val cy = height / 2f; val max = min(width, height) / 2f
@@ -83,7 +86,7 @@ class RadarView(ctx: Context, private val color: Int = 0xFF30D158.toInt(), var f
             c.drawCircle(cx, cy, max * (0.2f + 0.8f * t), paint)
         }
         paint.style = Paint.Style.FILL; paint.color = color
-        c.drawCircle(cx, cy, max * (if (found) 0.28f else 0.16f), paint)
+        c.drawCircle(cx, cy, max * (if (found()) 0.28f else 0.16f), paint)
         paint.color = Color.argb(90, Color.red(color), Color.green(color), Color.blue(color))
         c.drawCircle(cx, cy, max * 0.3f, paint)
     }

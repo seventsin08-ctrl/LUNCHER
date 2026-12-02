@@ -650,6 +650,7 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("mig_188_island", true).apply()
         }
         registerReceivers()
+        if (intent?.getBooleanExtra("island_demo", false) == true) root.postDelayed({ islandDemo.show() }, 600)
         appliedVersion = settings.version
         reloadApps()
     }
@@ -6623,6 +6624,8 @@ class MainActivity : Activity() {
                 accessory = ring, open = { showTimerPopup() }))
         } else {
             island.remove("timer")
+            val ranOut = TimerState.endAt in 1..System.currentTimeMillis()
+            if (timerWasRunning && !ranOut) timerWasRunning = false
             if (timerWasRunning) {
                 timerWasRunning = false
                 haptic(root, HapticFeedbackConstants.CONFIRM)
@@ -6978,14 +6981,17 @@ class MainActivity : Activity() {
         }
         // Settings › Dynamic Island › Keep Charging Shown: a persistent charging activity.
         if (::island.isInitialized) {
+            if (!settings.islandChargingStay && chargingPinned) { chargingPinned = false; island.remove("charging") }
+            if (settings.islandChargingStay && batteryCharging) chargingPinned = true
             if (settings.islandChargingStay && batteryCharging) island.put(IslandActivity("charging", null, R.drawable.ic_bolt,
                 0xFF30D158.toInt(), "Charging", "Battery $batteryLevel%", "$batteryLevel%", false, 0xFF30D158.toInt(),
                 accessory = { ProgressRingView(it, 0xFF30D158.toInt(), { batteryLevel / 100f }, tick = false) }))
-            else if (settings.islandChargingStay && !batteryCharging) island.remove("charging")
+            else if (settings.islandChargingStay && !batteryCharging) { chargingPinned = false; island.remove("charging") }
         }
         wasCharging = batteryCharging
     }
     private var lastLowWarn: Int? = null
+    private var chargingPinned = false
     private var fullShown = false
 
     // ================================================================ iPhone features (Ios.kt)
