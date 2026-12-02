@@ -59,8 +59,14 @@ class IslandGeometryTest {
         assertEquals(-10f, s.offsetX, 0.01f)
     }
 
-    @Test fun neverAboveTheTopEdge() {
+    @Test fun nudgeIsLimitedToItsRange() {
+        // -400 is clamped to -20 dp: 48 + 8 - 40 = 16 px.
         val s = place(null, nudge = -400)
+        assertEquals(16, s.top)
+    }
+
+    @Test fun neverAboveTheTopEdge() {
+        val s = place(floatArrayOf(360f, 10f), cdy = -40)
         assertEquals(4, s.top)
     }
 
@@ -68,5 +74,18 @@ class IslandGeometryTest {
         val s = place(floatArrayOf(360f, 100f), scale = 120)
         // 72 px × 1.2 = 86 px tall → top = 100 - 43
         assertEquals(57, s.top)
+    }
+
+    @Test fun aHugeSidewaysValueStillStaysOnScreen() {
+        // The old bug saved ~180 dp; the pill (236 px) must still fit inside 720 px with 8 px to spare.
+        val s = place(null, x = 180)
+        assertEquals((720 - 236) / 2f - 8f, s.offsetX, 0.5f)
+        val c = place(floatArrayOf(360f, 60f), cdx = 999)
+        assertEquals((720 - 236) / 2f - 8f, c.offsetX, 0.5f)
+    }
+
+    @Test fun landscapeWidthGivesMoreRoom() {
+        val s = IslandGeometry.place(d, 1570, 0, 0, null as FloatArray?, "statusbar", true, 150, 0, 0, 0, 100)
+        assertEquals(300f, s.offsetX, 0.01f)
     }
 }

@@ -111,7 +111,7 @@ object FeatureLayoutEditor {
         // Same placement maths as the Home Screen (camera included), so this matches exactly.
         val scr = DeviceScreen.read(act)
         val spotNow = {
-            IslandGeometry.place(dm.density, W.toInt(), scr.statusTop, scr.cutTop, if (scr.cameraReported) scr.camera else null,
+            IslandGeometry.place(dm.density, W.toInt(), scr.statusTop, scr.cutTop, scr.camera,
                 s.islandPlacement, s.islandOnCamera, s.islandX, s.islandNudge, s.islandCamDx, s.islandCamDy, s.islandScale)
         }
         val placeIsland = {

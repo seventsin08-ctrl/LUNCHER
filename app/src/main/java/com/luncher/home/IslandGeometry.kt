@@ -44,15 +44,29 @@ object IslandGeometry {
     ): Spot {
         fun dp(v: Int) = (v * density).roundToInt()
         val pillH = (dp(PILL_H_DP) * scale / 100f).toInt()
+        val pillW = dp(PILL_W_DP) * scale / 100f
+        // However it was moved, the whole pill always stays on the screen (4 dp from each edge).
+        val maxOff = ((screenW - pillW) / 2f - dp(4)).coerceAtLeast(0f)
         if (onCamera && camCentre != null) {
             // The camera sits in the middle of the pill, then your fine adjustment is added.
-            val top = ((camCentre[1] - pillH / 2f).roundToInt() + dp(camDyDp)).coerceAtLeast(dp(2))
-            val x = camCentre[0] - screenW / 2f + dp(camDxDp)
-            return Spot(top, x, true)
+            val top = ((camCentre[1] - pillH / 2f).roundToInt() + dp(camDyDp.coerceIn(CAM_DY_RANGE))).coerceAtLeast(dp(2))
+            val x = camCentre[0] - screenW / 2f + dp(camDxDp.coerceIn(CAM_DX_RANGE))
+            return Spot(top, x.coerceIn(-maxOff, maxOff), true)
         }
         val band = if (cutTop > 0) cutTop else statusTop
         val base = if (placement == "statusbar") ((band - dp(PILL_H_DP)) / 2).coerceAtLeast(dp(3)) else statusTop + dp(4)
-        return Spot((base + dp(nudgeDp)).coerceAtLeast(dp(2)), dp(xDp).toFloat(), false)
+        return Spot((base + dp(nudgeDp.coerceIn(NUDGE_RANGE))).coerceAtLeast(dp(2)),
+            dp(xDp.coerceIn(X_RANGE)).toFloat().coerceIn(-maxOff, maxOff), false)
+    }
+
+    /**
+     * Where the front camera is when the window doesn't say: the phone's display cutout, and if the
+     * phone reports none, a centred camera in the status bar (where the vivo Y31d's camera is).
+     */
+    fun estimatedCamera(screenW: Int, statusTop: Int, density: Float): Rect {
+        val d = (26 * density).roundToInt()
+        val cy = (statusTop / 2).coerceAtLeast(d / 2 + 2)
+        return Rect(screenW / 2 - d / 2, cy - d / 2, screenW / 2 + d / 2, cy + d / 2)
     }
 
     /** Apply a drag of (dx, dy) px to the saved position (the camera offsets when on the camera). */
@@ -76,7 +90,8 @@ object IslandGeometry {
  * The real screen of the phone this is running on: full resolution, density, status bar
  * and the front-camera cutout, read from the phone itself. On a vivo Y31d that is its own
  * 720 × 1570 panel and camera hole, so the Settings mock-up is that phone to the pixel.
- * If the phone doesn't report something, the vivo Y31d's published figures are used.
+ * If the phone doesn't report its camera, a centred camera in the status bar is assumed
+ * (where the vivo Y31d has it) and marked as estimated.
  */
 data class DeviceScreen(
     val name: String,
@@ -90,7 +105,11 @@ data class DeviceScreen(
         const val Y31D_H = 1570
         const val Y31D_INCH = 6.75f
 
-        fun read(ctx: Context): DeviceScreen {
+        /** Measurements in portrait (Settings previews). */
+        fun read(ctx: Context): DeviceScreen = read(ctx, portrait = true)
+
+        /** [portrait] = false: as the screen is right now (landscape when the phone is turned). */
+        fun read(ctx: Context, portrait: Boolean): DeviceScreen {
             val res = ctx.resources
             val dm = res.displayMetrics
             val wm = ctx.getSystemService(Context.WINDOW_SERVICE) as WindowManager
@@ -102,27 +121,24 @@ data class DeviceScreen(
                 @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(real); w = real.widthPixels; h = real.heightPixels
             }
             if (w <= 0 || h <= 0) { w = Y31D_W; h = Y31D_H }
-            // Portrait measurements, whichever way the phone is held.
-            if (w > h) { val t = w; w = h; h = t }
+            // Portrait measurements, whichever way the phone is held (unless asked for the current way).
+            val sideways = w > h
+            if (portrait && sideways) { val t = w; w = h; h = t }
+            val turned = !portrait && sideways
             val sbId = res.getIdentifier("status_bar_height", "dimen", "android")
             val status = if (sbId > 0) res.getDimensionPixelSize(sbId) else (24 * dm.density).roundToInt()
             var cam: Rect? = null; var cut = 0; var reported = false
             if (Build.VERSION.SDK_INT >= 29) {
                 @Suppress("DEPRECATION")
-                val c = runCatching { wm.defaultDisplay.cutout }.getOrNull()
+                val c = runCatching { wm.defaultDisplay.cutout }.getOrNull()?.takeIf { !(portrait && sideways) }   // cutout is reported for the way it's held now
                 if (c != null) {
                     cut = c.safeInsetTop
                     cam = IslandGeometry.pickCamera(c.boundingRects, w, dm.density)
                     reported = cam != null
                 }
             }
-            if (cam == null) {
-                // Fallback: a centred front camera inside the status bar, the size a Y31d-class camera
-                // hole draws at (about 26 dp across).
-                val d = (26 * dm.density).roundToInt()
-                val cy = status / 2
-                cam = Rect(w / 2 - d / 2, cy - d / 2, w / 2 + d / 2, cy + d / 2)
-            }
+            // Turned sideways the camera is on a side edge, so there's no top camera to sit on.
+            if (cam == null && !turned) cam = IslandGeometry.estimatedCamera(w, status, dm.density)
             var corner = 0
             if (Build.VERSION.SDK_INT >= 31) {
                 @Suppress("DEPRECATION")

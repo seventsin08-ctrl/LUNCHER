@@ -655,6 +655,16 @@ class MainActivity : Activity() {
                 settings.islandCamDx = settings.islandX.coerceIn(IslandGeometry.CAM_DX_RANGE)
             prefs.edit().putBoolean("mig_190_island_cam", true).apply()
         }
+        // 191: older versions could save the camera's own offset as your Left/Right position, which
+        // pushed the island off the side of the screen. Start the position fresh once (on the camera).
+        if (!prefs.getBoolean("mig_191_island_pos", false)) {
+            settings.islandX = 0; settings.islandNudge = 0
+            settings.islandCamDx = 0; settings.islandCamDy = 0
+            settings.islandAppsDx = 0; settings.islandAppsDy = 0
+            settings.islandLandDx = 0; settings.islandLandDy = 0
+            settings.islandOnCamera = true
+            prefs.edit().putBoolean("mig_191_island_pos", true).apply()
+        }
         registerReceivers()
         if (intent?.getBooleanExtra("island_demo", false) == true) root.postDelayed({ islandDemo.show() }, 600)
         appliedVersion = settings.version
@@ -1005,6 +1015,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(rotationListener) }
         GameState.unlisten(gameListener)
         GameState.appListeners -= appMoodListener
         tapZone?.detach(); tapZone = null
@@ -1154,6 +1165,7 @@ class MainActivity : Activity() {
     /** Whether the island is currently placed on the front camera (drags then adjust the camera offset). */
     private var islandOnCam = false
     private var lastIslandTop = 0
+    private var lastIslandX = 0f
     private var overlayIsland: DynamicIsland? = null
     private var overlayRoot: FrameLayout? = null
     private var overlayWm: android.view.WindowManager? = null
@@ -1212,8 +1224,7 @@ class MainActivity : Activity() {
         ).apply {
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             HighRefresh.apply(this@MainActivity, this)
-            x = dp(settings.islandX + settings.islandAppsDx)
-            y = (lastIslandTop - dp(4) + dp(settings.islandAppsDy)).coerceAtLeast(0)
+            overlayTarget().let { (tx, ty) -> x = tx; y = ty }
             if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode =
                 android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
@@ -1241,14 +1252,20 @@ class MainActivity : Activity() {
             if (l != null) {
                 if (!started) { startX = l.x; startY = l.y; started = true }
                 val m = resources.displayMetrics
-                l.x = (startX + dx.toInt()).coerceIn(-m.widthPixels / 2 + dp(40), m.widthPixels / 2 - dp(40))
-                l.y = (startY + dy.toInt()).coerceIn(0, m.heightPixels - dp(80))
+                val (sw, sh) = screenNow()
+                l.x = (startX + dx.toInt()).coerceIn(-sw / 2 + dp(40), sw / 2 - dp(40))
+                l.y = (startY + dy.toInt()).coerceIn(0, sh - dp(80))
                 runCatching { overlayWm?.updateViewLayout(overlayRoot, l) }
                 if (done) {
                     started = false
                     keepOverlayOnScreen()
-                    settings.islandAppsDx = (l.x / m.density).roundToInt() - settings.islandX
-                    settings.islandAppsDy = ((l.y - (lastIslandTop - dp(4)).coerceAtLeast(0)) / m.density).roundToInt()
+                    // Saved as the distance from where the island normally sits, separately for
+                    // upright and turned sideways.
+                    val (bx, by) = overlayBase()
+                    val ddx = ((l.x - bx) / m.density).roundToInt().coerceIn(-200, 200)
+                    val ddy = ((l.y - by) / m.density).roundToInt().coerceIn(-40, 600)
+                    if (isSideways()) { settings.islandLandDx = ddx; settings.islandLandDy = ddy }
+                    else { settings.islandAppsDx = ddx; settings.islandAppsDy = ddy }
                 }
             }
         }
@@ -1268,16 +1285,69 @@ class MainActivity : Activity() {
      * Over apps: if the island pokes past the side of the screen (after you drag it, or when it grows
      * for a long lyric), glide it back in so the whole island — and every word — stays visible.
      */
+    /** The whole screen as it is right now (wider when turned sideways), in px. */
+    private fun screenNow(): Pair<Int, Int> {
+        val wm = getSystemService(android.view.WindowManager::class.java)
+        if (Build.VERSION.SDK_INT >= 30) { val b = wm.maximumWindowMetrics.bounds; return b.width() to b.height() }
+        val m = android.util.DisplayMetrics()
+        @Suppress("DEPRECATION") wm.defaultDisplay.getRealMetrics(m)
+        return m.widthPixels to m.heightPixels
+    }
+
+    private fun isSideways(): Boolean = screenNow().let { (w, h) -> w > h }
+
+    /**
+     * Where the over-apps island window goes before your own drag: upright, exactly where the
+     * Home Screen island is (on the camera); turned sideways, top centre (the camera is on a side).
+     * The window has 4 dp of padding above the island.
+     */
+    private fun overlayBase(): Pair<Int, Int> {
+        if (isSideways()) return 0 to dp(2)
+        return lastIslandX.roundToInt() to (lastIslandTop - dp(4)).coerceAtLeast(0)
+    }
+
+    private fun overlayTarget(): Pair<Int, Int> {
+        val (bx, by) = overlayBase()
+        return if (isSideways()) (bx + dp(settings.islandLandDx)) to (by + dp(settings.islandLandDy)).coerceAtLeast(0)
+            else (bx + dp(settings.islandAppsDx)) to (by + dp(settings.islandAppsDy)).coerceAtLeast(0)
+    }
+
+    /** Put the over-apps island where it belongs (after moving it in Settings or turning the phone). */
+    private fun positionOverlay() {
+        val l = overlayLp ?: return
+        val r = overlayRoot ?: return
+        if (!r.isAttachedToWindow) return
+        val (tx, ty) = overlayTarget()
+        if (l.x == tx && l.y == ty) { keepOverlayOnScreen(); return }
+        l.x = tx; l.y = ty
+        runCatching { overlayWm?.updateViewLayout(r, l) }
+        r.post { keepOverlayOnScreen() }
+    }
+
+    /** Turning the phone moves the over-apps island to the right spot for that way round. */
+    private val rotationListener = object : android.hardware.display.DisplayManager.DisplayListener {
+        private var wasSideways: Boolean? = null
+        override fun onDisplayAdded(displayId: Int) {}
+        override fun onDisplayRemoved(displayId: Int) {}
+        override fun onDisplayChanged(displayId: Int) {
+            val now = isSideways()
+            if (now == wasSideways) return
+            wasSideways = now
+            root.post { positionOverlay() }
+        }
+    }
+
     private fun keepOverlayOnScreen() {
         val l = overlayLp ?: return
         val r = overlayRoot ?: return
         if (!r.isAttachedToWindow || r.width <= 0) return
-        val m = resources.displayMetrics
+        // The screen as it is right now (wider when the phone is turned sideways).
+        val (sw, sh) = screenNow()
         // The window has 30dp of invisible padding on each side around the island itself.
         val visibleW = r.width - r.paddingLeft - r.paddingRight
-        val maxX = ((m.widthPixels - visibleW) / 2 - dp(6)).coerceAtLeast(0)
+        val maxX = ((sw - visibleW) / 2 - dp(6)).coerceAtLeast(0)
         val target = l.x.coerceIn(-maxX, maxX)
-        val targetY = l.y.coerceIn(0, (m.heightPixels - r.height - dp(24)).coerceAtLeast(0))
+        val targetY = l.y.coerceIn(0, (sh - r.height - dp(24)).coerceAtLeast(0))
         if (target == l.x && targetY == l.y) return
         overlaySlide?.cancel()
         val fx = l.x; val fy = l.y
@@ -1676,6 +1746,8 @@ class MainActivity : Activity() {
         buildSearchOverlay()
         restylePersistent()
 
+        // Place the island again once the screen's real width is known (and whenever it changes).
+        root.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ -> if (r - l != or - ol) ViewCompat.requestApplyInsets(root) }
         ViewCompat.setOnApplyWindowInsetsListener(root) { _, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars())
             val ime = insets.getInsets(WindowInsetsCompat.Type.ime())
@@ -1686,10 +1758,15 @@ class MainActivity : Activity() {
             // and the Home Screen moves down to make room for it.
             // Position comes from Settings › Dynamic Island (in or below the status bar, plus a nudge).
             val cut = insets.getInsets(WindowInsetsCompat.Type.displayCutout()).top
-            val camRect = if (Build.VERSION.SDK_INT >= 28)
-                IslandGeometry.pickCamera(insets.toWindowInsets()?.displayCutout?.boundingRects, root.width, resources.displayMetrics.density) else null
+            // The real width (before the first layout the view says 0, which pushed the island sideways).
+            val screenW = root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels
+            // The camera from this window's cutout; if the window isn't told, from the phone's display
+            // (or a centred estimate) — the same camera the Settings preview draws.
+            val camRect = (if (Build.VERSION.SDK_INT >= 28)
+                IslandGeometry.pickCamera(insets.toWindowInsets()?.displayCutout?.boundingRects, screenW, resources.displayMetrics.density) else null)
+                ?: DeviceScreen.read(this, portrait = false).camera
             // Same maths as the Settings preview (IslandGeometry), so the preview is exactly where it lands.
-            val spot = IslandGeometry.place(resources.displayMetrics.density, root.width, bars.top, cut, camRect,
+            val spot = IslandGeometry.place(resources.displayMetrics.density, screenW, bars.top, cut, camRect,
                 settings.islandPlacement, settings.islandOnCamera, settings.islandX, settings.islandNudge,
                 settings.islandCamDx, settings.islandCamDy, settings.islandScale)
             val islandTop = spot.top
@@ -1708,6 +1785,8 @@ class MainActivity : Activity() {
             overlayIsland?.camera = cam
             tapZone?.camera = cam
             lastIslandTop = islandTop
+            lastIslandX = spot.offsetX
+            positionOverlay()
             content.setPadding(0, bars.top + islandRoom, 0, bars.bottom)
             searchOverlay.setPadding(dp(16), bars.top + dp(10), dp(16), maxOf(bars.bottom, ime.bottom))
             insets
@@ -6919,6 +6998,8 @@ class MainActivity : Activity() {
     // ================================================================ receivers
 
     private fun registerReceivers() {
+        runCatching { getSystemService(android.hardware.display.DisplayManager::class.java)
+            .registerDisplayListener(rotationListener, android.os.Handler(android.os.Looper.getMainLooper())) }
         val pf = IntentFilter().apply {
             addAction(Intent.ACTION_PACKAGE_ADDED)
             addAction(Intent.ACTION_PACKAGE_REMOVED)

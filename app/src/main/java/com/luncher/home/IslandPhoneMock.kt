@@ -78,8 +78,8 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
         return RectF(cx - pw / 2f, top, cx + pw / 2f, top + ph)
     }
 
-    /** Only a camera the phone really reports is used for placing (same as the Home Screen). */
-    private val placeCam get() = if (screen.cameraReported) screen.camera else null
+    /** The camera used for placing: the one the phone reports, or the estimated centred one (same as the Home Screen). */
+    private val placeCam get() = screen.camera
     private val onCam get() = s.islandOnCamera && placeCam != null
 
     fun spot() = IslandGeometry.place(dm.density, screen.widthPx, screen.statusTop, screen.cutTop, placeCam,
@@ -202,7 +202,7 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
         sb.append("${screen.name} · ${screen.widthPx} × ${screen.heightPx} px · ${screen.dpi} dpi · %.2f\"".format(inch))
         sb.append("\nStatus bar ${screen.statusTop} px")
         if (cam != null) sb.append(" · Camera ${cam.width()} × ${cam.height()} px at (${cam.centerX()}, ${cam.centerY()})" +
-            if (screen.cameraReported) "" else " (estimated: the phone doesn't report its camera, so Centre on Camera can't be used)")
+            if (screen.cameraReported) "" else " (estimated: the phone doesn't report its camera)")
         sb.append("\nIsland ${r.width().roundToInt()} × ${r.height().roundToInt()} px · top ${r.top.roundToInt()} px · ")
         val off = r.centerX() - screen.widthPx / 2f
         sb.append("${if (off >= 0) "+" else ""}${(off / d).roundToInt()} dp from centre")

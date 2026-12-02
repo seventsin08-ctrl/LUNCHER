@@ -86,7 +86,7 @@ class IslandPreview(ctx: Context) : FrameLayout(ctx) {
         }
         // Exactly where the real island goes (same maths as the Home Screen), camera included.
         val spot = IslandGeometry.place(resources.displayMetrics.density, screen.widthPx, if (statusTop > 0) statusTop else screen.statusTop,
-            if (cutTop > 0) cutTop else screen.cutTop, if (screen.cameraReported) screen.camera else null,
+            if (cutTop > 0) cutTop else screen.cutTop, screen.camera,
             placement, s.islandOnCamera, x, nudge, s.islandCamDx, s.islandCamDy, scale)
         offX = spot.offsetX
         val lp = pill.layoutParams as LayoutParams

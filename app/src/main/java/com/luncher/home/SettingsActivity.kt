@@ -721,7 +721,7 @@ class SettingsActivity : Activity() {
         }
         // ---- Exact phone preview: this phone's real screen, status bar and camera, drawn to scale.
         val mock = IslandPhoneMock(this, s)
-        val camMode = s.islandOnCamera && mock.screen.cameraReported
+        val camMode = s.islandOnCamera && mock.screen.camera != null
         val readout = subtitle(mock.readout()).apply { textSize = 11.5f; gravity = Gravity.CENTER; setPadding(dp(12), dp(6), dp(12), dp(4)) }
         var setUpDown: (Int) -> Unit = {}
         var setSide: (Int) -> Unit = {}

@@ -623,6 +623,13 @@ class Settings(ctx: Context) {
     var islandAppsDy: Int
         get() = p.getInt("s_isl_apps_dy", 0)
         set(v) { p.edit().putInt("s_isl_apps_dy", v).apply() }
+    /** Where you dragged the island over apps with the phone turned sideways (dp from top centre). */
+    var islandLandDx: Int
+        get() = p.getInt("s_isl_land_dx", 0)
+        set(v) { p.edit().putInt("s_isl_land_dx", v).apply() }
+    var islandLandDy: Int
+        get() = p.getInt("s_isl_land_dy", 0)
+        set(v) { p.edit().putInt("s_isl_land_dy", v).apply() }
     /** Extra nudge up (-) or down (+) in dp. */
     var islandNudge: Int
         get() = p.getInt("s_isl_nudge", 0)

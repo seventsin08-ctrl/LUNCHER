@@ -65,6 +65,14 @@ yellow **DEMO DATA** tag when expanded.
   720 × 1570 panel and camera. If the phone doesn't report a camera, a centred estimate is drawn (and
   labelled as estimated), and the island is not placed on it.
 
+### 191 fixes
+- The pill is clamped so it always stays fully on screen (`maxOff` in `IslandGeometry.place`).
+- Width falls back to the display width before the first layout; the island is re-placed when the width changes.
+- Camera: window cutout → the display's cutout → a centred estimate in the status bar.
+- Over other apps: upright = the Home Screen spot plus `islandAppsDx/Dy`; sideways = top centre plus
+  `islandLandDx/Dy`. A DisplayListener re-places it when the phone is turned.
+- One-time `mig_191_island_pos` resets positions corrupted by the old camera-drag bug.
+
 ## Gestures
 
 | Gesture | Action |

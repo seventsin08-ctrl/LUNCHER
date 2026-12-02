@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        191 to listOf("🛠 Fixed: the Dynamic Island could sit off the right edge of the screen. An older drag bug had saved the camera's offset as your position; it's reset once and the island goes back onto the camera",
+            "📏 The island can never leave the screen now, however it's moved",
+            "🔄 Over other apps the island follows the camera too, and when you turn the phone sideways it moves to the top centre (your sideways drag is remembered separately)",
+            "📷 If the launcher isn't told where the camera is, it asks the phone's display, the same camera the Settings preview draws"),
         190 to listOf("📱 Settings › Dynamic Island now shows your phone drawn to scale: its real screen size, status bar and front camera (a vivo Y31d draws as its own 720 × 1570 screen). Drag the island in the drawing to move it",
             "🎯 Move the island 1 dp at a time with the arrow buttons (hold to keep moving), and read its exact size and position under the drawing",
             "📷 With Centre on Camera on, the island can now be moved too: your adjustment is kept as a distance from the camera. \"Snap Back onto the Camera\" puts it back",
