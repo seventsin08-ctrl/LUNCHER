@@ -683,8 +683,13 @@ class MainActivity : Activity() {
             // A one-time tip in the island itself.
             root.postDelayed({
                 if (::island.isInitialized) island.flash(IslandActivity("tip193", null, R.drawable.ic_qa_timer, Color.WHITE,
-                    "Tap for Music, Timer & more", "Hold and drag to move", "", false, 0xFF0A84FF.toInt()), 5000)
+                    "Tap for Music, Timer & more", "Tap music for its player", "", false, 0xFF0A84FF.toInt()), 5000)
             }, 2500)
+        }
+        // 194: you want it locked in place: Lock Position back on (Settings › Dynamic Island to change).
+        if (!prefs.getBoolean("mig_194_lock", false)) {
+            settings.islandLocked = true
+            prefs.edit().putBoolean("mig_194_lock", true).apply()
         }
         registerReceivers()
         if (intent?.getBooleanExtra("island_demo", false) == true) root.postDelayed({ islandDemo.show() }, 600)
@@ -1495,6 +1500,8 @@ class MainActivity : Activity() {
         val list = ArrayList<QuickAction>()
         // Music first: opens the player in the island when something is playing, else your music app.
         list += QuickAction(R.drawable.ic_music, "Music", { mediaController?.playbackState?.state == PlaybackState.STATE_PLAYING }) {
+            // Bring back the last song (even paused) and open its player in the island.
+            refreshIslandMusic()
             if (!(::island.isInitialized && island.hasMedia() && island.openMedia())) openMusicApp()
         }
         list += QuickAction(R.drawable.ic_qa_timer, "Timer", { TimerState.running }) {
@@ -6214,10 +6221,11 @@ class MainActivity : Activity() {
         if (c == null || meta == null || !(playing || state == PlaybackState.STATE_PAUSED)) {
             mainHandler.removeCallbacks(pausedToGilbert); island.remove("music"); return
         }
-        // Nothing playing (paused): after a few seconds the island goes back to being Gilbert.
+        // Nothing playing (paused): after a while the island goes back to resting.
         // (Not while you have the player open — you might be about to press play.)
         mainHandler.removeCallbacks(pausedToGilbert)
-        if (!playing) mainHandler.postDelayed(pausedToGilbert, 4000)
+        // Paused music stays in the island (so you can press play again) for 10 minutes, like iPhone.
+        if (!playing) mainHandler.postDelayed(pausedToGilbert, 10 * 60_000L)
         val title = meta.getString(MediaMetadata.METADATA_KEY_TITLE)
             ?: meta.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE) ?: "Now Playing"
         val artist = meta.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: ""

@@ -406,7 +406,8 @@ class DynamicIsland(
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
                 val cur = current()
-                if (!expanded && cur?.open != null) { buzz(); cur.open.invoke(); return true }
+                // Tap music: the player opens right in the island. Tap anything else: its app.
+                if (!expanded && cur?.open != null && cur.media == null) { buzz(); cur.open.invoke(); return true }
                 if (expanded) collapse() else if (cur == null) {
                     // Tap Gilbert: his card. (The tools still open from the camera strip.)
                     val gil = onFaceTap
@@ -1327,6 +1328,8 @@ class DynamicIsland(
             ellipsize = TextUtils.TruncateAt.END
         })
         head.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
+        // Tap the song title to open the music app itself.
+        a.open?.let { openApp -> texts.setOnClickListener { buzz(); collapse(); openApp() } }
         // Beat Animation on/off, right in the player (also in Settings › Dynamic Island).
         head.addView(TextView(act).apply {
             text = "♫"; textSize = 18f; gravity = Gravity.CENTER

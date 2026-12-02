@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        194 to listOf("🔒 The island is locked in place again (Lock Position on) — it can't be dragged by accident",
+            "🎵 Tap the music in the island and the full player opens right there (tap the song title in the player to open the music app)",
+            "⏸ Paused music stays in the island for 10 minutes so you can press play again",
+            "👆 Tap the lens when nothing's playing for Music, Timer, Stopwatch, Tasks, Flashlight and Settings"),
         193 to listOf("👆 Tap the Lens island for your tools: Music (opens the player in the island), Timer, Stopwatch, Tasks, Flashlight, Settings and more — they fold back into the lens after a few seconds",
             "🎵 Music stays in the island: when something plays the lens grows into the music pill; hold it for the full player",
             "✋ Moving is back: hold the island and drag it. Lock Position is still in Settings › Dynamic Island if you want it fixed",
