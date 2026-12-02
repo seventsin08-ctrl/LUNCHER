@@ -240,6 +240,25 @@ class SettingsActivity : Activity() {
         if (replay) p.replay(s) else { p.show(s); p.refresh(s) }
     }
 
+    /** Reorder which live activity wins the main capsule (top = most important). */
+    private fun editIslandPriorities() {
+        val s = Settings(this)
+        val order = IslandPriority.parse(s.islandPriority).toMutableList()
+        val names = { order.mapIndexed { i, c -> "${i + 1}. ${IslandPriority.names[c] ?: c}" }.toTypedArray() }
+        fun show() {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Tap one to move it up")
+                .setItems(names()) { _, which ->
+                    if (which > 0) { val c = order.removeAt(which); order.add(which - 1, c); s.islandPriority = order.joinToString(",") }
+                    show()
+                }
+                .setPositiveButton("Done", null)
+                .setNeutralButton("Reset") { _, _ -> s.islandPriority = IslandPriority.defaultOrder.joinToString(",") }
+                .show()
+        }
+        show()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         HighRefresh.apply(this)
@@ -683,6 +702,15 @@ class SettingsActivity : Activity() {
         }
         segment(isl, "Position", listOf("statusbar" to "In Status Bar", "below" to "Below Status Bar"),
             s.islandPlacement) { s.islandPlacement = it; pv?.placement = it; previewChanged() }
+        toggle(isl, "Edge Light", "A thin light runs around the island in the activity's colour when something starts " +
+            "(cyan navigation, green charging, red recording…)", s.islandEdge) { s.islandEdge = it }
+        toggle(isl, "Keep Charging Shown", "Show charging in the island the whole time you're plugged in, instead of a short pop-up",
+            s.islandChargingStay) { s.islandChargingStay = it }
+        button(isl, "Activity Priorities…", 0xFF0A84FF.toInt()) { editIslandPriorities() }
+        button(isl, "Island Demo — try every activity…", 0xFF30D158.toInt()) {
+            startActivity(Intent(this, MainActivity::class.java).putExtra("island_demo", true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
         toggle(isl, "Centre on Camera", "The island sits around the front camera: the camera is in the middle of the pill " +
             "(uses the camera position your phone reports, e.g. the vivo Y31's centred notch). Turn off to place it yourself", s.islandOnCamera) {
             s.islandOnCamera = it; previewChanged()

@@ -1,6 +1,7 @@
 package com.luncher.home
 
 import android.app.Activity
+import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -46,7 +47,13 @@ class IslandActivity(
     /** When set, the expanded island shows the full iPhone-style music player. */
     val media: IslandMedia? = null,
     /** Custom big view for the expanded island (weather gauge, steps, calendar…). */
-    val custom: ((Activity) -> View)? = null
+    val custom: ((Activity) -> View)? = null,
+    /** Small live view at the right of the compact island (progress ring, record dot, radar…). */
+    val accessory: ((Context) -> View)? = null,
+    /** Tap on the compact island: open the app / activity this belongs to. */
+    val open: (() -> Unit)? = null,
+    /** Simulated activity from the Island Demo panel (always labelled DEMO). */
+    val demo: Boolean = false
 )
 
 /** A round button in the island's pull-down quick controls. */
@@ -152,6 +159,20 @@ class DynamicIsland(
         maxLines = 1
     }
     private val bars = BarsView(act)
+    /** Holds the activity's live accessory (ring, dot, radar) at the right of the compact island. */
+    private val accessorySlot = FrameLayout(act).apply { visibility = View.GONE }
+    private var accessoryFor: String? = null
+    /** Illuminated outline that runs around the island when something starts. */
+    private val edge = EdgeTraceView(act)
+    /** Settings › Dynamic Island › Edge Light. */
+    var edgeLight: Boolean
+        get() = edge.enabledTrace
+        set(v) { edge.enabledTrace = v }
+    /** The user's priority order (Settings › Dynamic Island › Priorities). */
+    var priorityOrder: List<String> = IslandPriority.defaultOrder
+        set(v) { field = v; index = 0; refresh() }
+    /** Short pop-ups currently on screen: they take the main capsule until they end. */
+    private val transientIds = HashSet<String>()
     private val expandedView = LinearLayout(act).apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(18), dp(20), dp(16))
@@ -373,16 +394,20 @@ class DynamicIsland(
         compact.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
         compact.addView(bars, LinearLayout.LayoutParams(dp(22), dp(16)).apply { marginStart = dp(6) })
         compact.addView(trailing, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) })
+        compact.addView(accessorySlot, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) })
         pill.addView(compact, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP))
         pill.addView(expandedView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         pill.addView(toolsRow, FrameLayout.LayoutParams(MATCH_PARENT, dp(36), Gravity.TOP))
         pill.addView(face, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        pill.addView(edge, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(pill, FrameLayout.LayoutParams(dp(120), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
 
         val detector = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
-                if (expanded) collapse() else if (current() == null) {
+                val cur = current()
+                if (!expanded && cur?.open != null) { buzz(); cur.open.invoke(); return true }
+                if (expanded) collapse() else if (cur == null) {
                     // Tap Gilbert: his card. (The tools still open from the camera strip.)
                     val gil = onFaceTap
                     if (faceOn && face.visibility == View.VISIBLE && gil != null) { buzz(); gil() }
@@ -392,6 +417,8 @@ class DynamicIsland(
             }
             override fun onLongPress(e: MotionEvent) {
                 buzz()
+                // Long-press a live activity: it expands into its full panel.
+                if (!expanded && current() != null) { expand(); return }
                 if (expanded) { collapse(); onVolume(); return }
                 // Over other apps: hold and drag to move the island out of the way (the whole window moves).
                 if (overlayMode && onWindowDrag != null) {
@@ -407,6 +434,12 @@ class DynamicIsland(
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (e1 == null) return false
                 val dx = e2.x - e1.x; val dy = e2.y - e1.y
+                if (abs(dy) > abs(dx) && dy > dp(30) && !expanded && current() != null) { expand(); return true }
+                if (abs(dy) > abs(dx) && dy < -dp(30) && !expanded) {
+                    // Swipe up: dismiss a short pop-up (the previous activity returns).
+                    val c = current()
+                    if (c != null && c.id in transientIds) { buzz(); remove(c.id); return true }
+                }
                 if (abs(dy) > abs(dx) && dy > dp(30)) {
                     // Pull down: quick controls (the assistant is one of the buttons).
                     if (quickActions != null) { if (!quickMode) { collapse(false); showQuick() } }
@@ -608,8 +641,9 @@ class DynamicIsland(
         activities[a.id] = a
         if (isNew) {
             hidden.remove(a.id)
-            // Info (weather, steps…) never takes the spot of music, timers or calls.
-            if (a.id != "info" || activities.size == 1) index = activities.keys.indexOf(a.id)
+            // The most important activity (or a short pop-up) takes the main capsule.
+            index = 0
+            if (visibleList().firstOrNull()?.id == a.id) pill.post { edge.trace(a.accent) }
         }
         while (activities.size > 3) activities.remove(activities.keys.first())
         refresh()
@@ -621,13 +655,16 @@ class DynamicIsland(
     }
 
     private fun removeLocal(id: String) {
-        if (activities.remove(id) != null) refresh()
+        transientIds.remove(id)
+        // The interrupted activity comes back into the main capsule.
+        if (activities.remove(id) != null) { index = 0; refresh() }
     }
 
     /** Show something briefly (e.g. charging started), then let it go. */
     fun flash(a: IslandActivity, millis: Long) {
         mirror?.flash(a, millis)
         if (!allow(a.id)) return
+        transientIds += a.id
         putLocal(a)
         val ms = if (popupMs > 0) popupMs else millis
         pill.postDelayed({ if (activities[a.id] === a) removeLocal(a.id) }, ms)
@@ -644,7 +681,9 @@ class DynamicIsland(
     private fun allowedNow(a: IslandActivity) = !gameQuiet || a.media != null || a.id == "note" || a.id == "timerdone" ||
         a.id.startsWith("ongoing:call:") || a.id.startsWith("ongoing:assistant:")
 
-    private fun visibleList() = activities.values.filter { it.id !in hidden && allowedNow(it) }
+    private fun visibleList() = IslandPriority.sort(
+        activities.values.filter { it.id !in hidden && allowedNow(it) },
+        { it.id }, { it.media != null }, transientIds, priorityOrder)
 
     private fun cycle(dir: Int) {
         val list = visibleList()
@@ -1061,7 +1100,7 @@ class DynamicIsland(
         }
         val textW = label.paint.measureText(a.title).toInt().coerceAtMost(dp(150))
         val trailW = a.trailing?.let { trailing.paint.measureText(it).toInt() + dp(6) } ?: 0
-        val barsW = if (a.showBars) dp(28) else 0
+        val barsW = (if (a.showBars) dp(28) else 0) + (if (a.accessory != null) dp(28) else 0)
         val count = visibleList().size
         val dotsW = if (count > 1) dp(10) else 0
         return (dp(8) + dp(22) + dp(8) + textW + barsW + trailW + dp(14) + dotsW)
@@ -1093,6 +1132,17 @@ class DynamicIsland(
         trailing.visibility = if (a.trailing == null) View.GONE else View.VISIBLE
         bars.color = a.accent
         bars.visibility = if (a.showBars) View.VISIBLE else View.GONE
+        val acc = a.accessory
+        if (acc == null) { accessorySlot.visibility = View.GONE; accessorySlot.removeAllViews(); accessoryFor = null }
+        else if (accessoryFor != a.id) {
+            accessoryFor = a.id
+            accessorySlot.removeAllViews()
+            accessorySlot.addView(acc(act), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            accessorySlot.visibility = View.VISIBLE
+            // The new indicator grows out of the capsule.
+            accessorySlot.alpha = 0f; accessorySlot.scaleX = 0.3f; accessorySlot.scaleY = 0.3f
+            Motion.scaleTo(accessorySlot, 1f, Motion.BOUNCY); Motion.alphaTo(accessorySlot, 1f, Motion.SNAPPY)
+        }
     }
 
     private var ticker: Runnable? = null
@@ -1373,6 +1423,7 @@ class DynamicIsland(
             text = a.subtitle; setTextColor(0xB3FFFFFF.toInt()); textSize = 14f; maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }.also { expSubtitle = it })
+        if (a.demo) texts.addView(IslandViews.demoBadge(act))
         head.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
         if (a.showBars) {
             val b = BarsView(act).apply { color = a.accent }

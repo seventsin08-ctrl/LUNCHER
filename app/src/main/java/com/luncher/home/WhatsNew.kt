@@ -21,6 +21,14 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        189 to listOf("🏝 Dynamic Island 2: the most important activity takes the main capsule (calls › navigation › recording › timers › music › fitness › charging), the next one goes to the small circle, the rest wait and come back by themselves",
+            "✨ A thin light runs around the island in the activity's colour when something starts; rings, a pulsing record dot, radar and check marks grow out of the capsule",
+            "👆 Tap the island to open the app, long-press or swipe down to expand it, swipe up to dismiss a pop-up, swipe sideways to switch",
+            "⏱ Timer: progress ring, Pause / Resume / Restart / Cancel. New Stopwatch with laps (island controls)",
+            "🎵 The music island takes its colour from the album art; downloads show a progress ring; navigation is cyan",
+            "🔋 Low Power Mode, Do Not Disturb, unplugging and Bluetooth devices (with battery when the device reports it) show in the island; optional always-on charging",
+            "🧪 Island Demo (Settings › Dynamic Island): try every activity — calls, navigation, recording, fitness, sports, transit, Face ID, payment, Find My — all clearly marked DEMO",
+            "🔢 Activity Priorities: choose which activity wins the main capsule (Settings › Dynamic Island)"),
         188 to listOf("📱 Hold an app on the Home Screen or dock: it lifts and its menu opens right on it, like iPhone and Android",
             "🗑 Quick buttons at the top of the menu: App Info, Uninstall (Android asks to confirm), Remove and Edit — Uninstall hides for built-in apps",
             "✋ Keep holding and move your finger to pick the app up and drag it, as before",

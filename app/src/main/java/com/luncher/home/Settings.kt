@@ -590,6 +590,18 @@ class Settings(ctx: Context) {
     var droplet: Boolean
         get() = p.getBoolean("s_droplet", true)
         set(v) = put("s_droplet", v)
+    /** A thin light runs around the island's edge in the activity's colour when something starts. */
+    var islandEdge: Boolean
+        get() = p.getBoolean("s_isl_edge", true)
+        set(v) = put("s_isl_edge", v)
+    /** Keep charging shown in the island while plugged in (otherwise a short pop-up). */
+    var islandChargingStay: Boolean
+        get() = p.getBoolean("s_isl_charge_stay", false)
+        set(v) = put("s_isl_charge_stay", v)
+    /** Live activity priority order (comma separated categories, see IslandPriority). */
+    var islandPriority: String
+        get() = p.getString("s_isl_priority", IslandPriority.defaultOrder.joinToString(",")) ?: ""
+        set(v) = put("s_isl_priority", v)
     /** Centre the island on the front camera (the camera sits in the middle of the pill). */
     var islandOnCamera: Boolean
         get() = p.getBoolean("s_isl_on_camera", true)

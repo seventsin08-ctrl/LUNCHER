@@ -46,17 +46,23 @@ object TimerState {
         }
     }
 
+    /** Paused timer: the time that was left (0 = not paused). */
+    var pausedLeft = 0L
+        private set
+    val paused get() = pausedLeft > 0 && endAt == 0L
+
     val running get() = endAt > System.currentTimeMillis()
     val remaining get() = (endAt - System.currentTimeMillis()).coerceAtLeast(0L)
 
     fun load(ctx: Context) {
         val p = ctx.getSharedPreferences("luncher", Context.MODE_PRIVATE)
-        endAt = p.getLong(KEY_END, 0L); total = p.getLong(KEY_TOTAL, 0L)
+        endAt = p.getLong(KEY_END, 0L); total = p.getLong(KEY_TOTAL, 0L); pausedLeft = p.getLong("timer_paused", 0L)
         if (running) handler.post(ticker)
     }
 
     fun start(ctx: Context, minutes: Int, label: String = "Timer") {
         total = minutes * 60_000L
+        pausedLeft = 0L
         endAt = System.currentTimeMillis() + total
         save(ctx)
         // Hand the alarm to the system Clock app so it rings even if we're not running.
@@ -71,8 +77,44 @@ object TimerState {
         handler.post(ticker)
     }
 
+    /** Pause: remember what's left and stop the Clock app's timer. */
+    fun pause(ctx: Context) {
+        if (!running) return
+        pausedLeft = remaining
+        endAt = 0L
+        save(ctx)
+        runCatching {
+            ctx.startActivity(Intent("android.intent.action.DISMISS_TIMER")
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        emit()
+    }
+
+    /** Resume a paused timer (hands a fresh timer for the time left to the Clock app). */
+    fun resume(ctx: Context) {
+        if (!paused) return
+        val left = pausedLeft
+        pausedLeft = 0L
+        endAt = System.currentTimeMillis() + left
+        save(ctx)
+        runCatching {
+            ctx.startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
+                .putExtra(AlarmClock.EXTRA_LENGTH, ((left + 999) / 1000).toInt())
+                .putExtra(AlarmClock.EXTRA_SKIP_UI, true)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }
+        handler.removeCallbacks(ticker); handler.post(ticker)
+    }
+
+    /** Start the same length again. */
+    fun restart(ctx: Context) {
+        val mins = ((if (total > 0) total else pausedLeft) / 60_000L).toInt().coerceAtLeast(1)
+        pausedLeft = 0L
+        start(ctx, mins)
+    }
+
     fun cancel(ctx: Context) {
-        endAt = 0L; total = 0L
+        endAt = 0L; total = 0L; pausedLeft = 0L
         save(ctx)
         // Ask the Clock app to dismiss its timer too (supported on many phones).
         runCatching {
@@ -84,7 +126,7 @@ object TimerState {
 
     private fun save(ctx: Context) {
         ctx.getSharedPreferences("luncher", Context.MODE_PRIVATE).edit()
-            .putLong(KEY_END, endAt).putLong(KEY_TOTAL, total).apply()
+            .putLong(KEY_END, endAt).putLong(KEY_TOTAL, total).putLong("timer_paused", pausedLeft).apply()
     }
 
     fun format(ms: Long): String {

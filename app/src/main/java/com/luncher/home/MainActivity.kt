@@ -498,6 +498,7 @@ class MainActivity : Activity() {
         island.enabled = settings.island
         island.popupMs = settings.islandPopupMs.toLong()
         island.alwaysShow = settings.islandAlways
+        applyIslandExtras(island)
         island.faceOn = settings.islandFace
         island.configureFace(settings)
         island.onFaceTap = { gilbertTap() }
@@ -752,7 +753,65 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.getBooleanExtra("island_demo", false)) { root.postDelayed({ islandDemo.show() }, 350); return }
         goHome()
+    }
+
+    /** Island Demo (Settings › Dynamic Island › Island Demo): try every activity without other apps. */
+    private val islandDemo by lazy { IslandDemo(this) { if (::island.isInitialized) island else null } }
+
+    private fun applyIslandExtras(i: DynamicIsland) {
+        i.edgeLight = settings.islandEdge
+        i.priorityOrder = IslandPriority.parse(settings.islandPriority)
+    }
+
+    // ---------------------------------------------------------------- stopwatch in the island
+    private val stopwatchListener: () -> Unit = { refreshIslandStopwatch() }
+    private fun refreshIslandStopwatch() {
+        if (!::island.isInitialized) return
+        if (!StopwatchState.active) { island.remove("stopwatch"); return }
+        val lap = StopwatchState.laps.size
+        island.put(IslandActivity("stopwatch", null, R.drawable.ic_qa_timer, 0xFFFF9F0A.toInt(), "Stopwatch",
+            if (lap > 0) "Lap ${lap + 1} · last ${StopwatchState.format(StopwatchState.laps[0])}" else if (StopwatchState.running) "Running" else "Paused",
+            StopwatchState.format(StopwatchState.elapsed()), false, 0xFFFF9F0A.toInt(),
+            if (StopwatchState.running) listOf("Lap" to { StopwatchState.lap(this) }, "Pause" to { StopwatchState.pause(this) }, "Reset" to { StopwatchState.reset(this) })
+            else listOf("Resume" to { StopwatchState.start(this) }, "Reset" to { StopwatchState.reset(this) }),
+            accessory = { ProgressRingView(it, 0xFFFF9F0A.toInt(), { (StopwatchState.elapsed() % 60_000L) / 60_000f }) }))
+    }
+
+    // ---------------------------------------------------------------- system states shown in the island
+    private val islandSystemReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (!::island.isInitialized || !settings.island) return
+            when (i.action) {
+                android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                    val on = getSystemService(android.os.PowerManager::class.java).isPowerSaveMode
+                    island.flash(IslandActivity("powersave", null, R.drawable.ic_cc_battery, 0xFFFFD60A.toInt(), "Low Power Mode",
+                        "", if (on) "On" else "Off", false, 0xFFFFD60A.toInt()), 2500)
+                }
+                android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                    val on = getSystemService(android.app.NotificationManager::class.java).currentInterruptionFilter > 1
+                    island.flash(IslandActivity("focus", null, R.drawable.ic_cc_moon, 0xFFBF5AF2.toInt(), "Do Not Disturb",
+                        "", if (on) "On" else "Off", false, 0xFFBF5AF2.toInt()), 2500)
+                }
+                Intent.ACTION_POWER_DISCONNECTED -> island.flash(IslandActivity("unplugged", null, R.drawable.ic_cc_battery, Color.WHITE,
+                    "Not Charging", "", "$batteryLevel%", false, Color.WHITE), 2200)
+                android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED, android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
+                    // Headphones already get the big headset card; other accessories show here.
+                    if (settings.headsetPopup && i.action == android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED) return
+                    val dev: android.bluetooth.BluetoothDevice? = if (Build.VERSION.SDK_INT >= 33)
+                        i.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE, android.bluetooth.BluetoothDevice::class.java)
+                        else @Suppress("DEPRECATION") i.getParcelableExtra(android.bluetooth.BluetoothDevice.EXTRA_DEVICE)
+                    val name = runCatching { dev?.name }.getOrNull() ?: "Bluetooth device"
+                    // Battery is only reported by some devices (hidden API, read if available).
+                    val level = runCatching { dev?.javaClass?.getMethod("getBatteryLevel")?.invoke(dev) as Int }.getOrDefault(-1)
+                    val connected = i.action == android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED
+                    island.flash(IslandActivity("bluetooth", null, R.drawable.ic_cc_bluetooth, if (connected) 0xFF0A84FF.toInt() else Color.WHITE,
+                        name, if (connected) "Connected" else "Disconnected", if (level in 0..100) "$level%" else null, false,
+                        0xFF30D158.toInt(), accessory = if (connected && level in 0..100) ({ ctx: Context -> ProgressRingView(ctx, 0xFF30D158.toInt(), { level / 100f }, tick = false) }) else null), 3000)
+                }
+            }
+        }
     }
 
     @Deprecated("Launcher handles back itself")
@@ -957,6 +1016,8 @@ class MainActivity : Activity() {
         sidebar?.detach()
         if (::sideHud.isInitialized) sideHud.dismiss()
         runCatching { unregisterReceiver(ringerReceiver) }
+        runCatching { unregisterReceiver(islandSystemReceiver) }
+        StopwatchState.remove(stopwatchListener)
         runCatching { getSystemService(android.hardware.camera2.CameraManager::class.java).unregisterTorchCallback(torchCallback) }
         if (::island.isInitialized) detachOverlayIsland()
         ThemeEngine.unwatch(this)
@@ -1057,6 +1118,7 @@ class MainActivity : Activity() {
             island.enabled = settings.island
             island.popupMs = settings.islandPopupMs.toLong()
             island.alwaysShow = settings.islandAlways
+            applyIslandExtras(island); overlayIsland?.let { applyIslandExtras(it) }
             island.faceOn = settings.islandFace
             overlayIsland?.faceOn = settings.islandFace
             island.configureFace(settings)
@@ -1113,6 +1175,7 @@ class MainActivity : Activity() {
         }, { settings.haptics })
         ov.overlayMode = true
         ov.alwaysShow = island.alwaysShow
+        applyIslandExtras(ov)
         ov.quickActions = island.quickActions
         ov.idleTools = island.idleTools
         ov.faceOn = island.faceOn
@@ -1323,6 +1386,9 @@ class MainActivity : Activity() {
             if (::island.isInitialized) island.collapse()
             root.postDelayed({ showTimerPopup() }, 160)
         }
+        list += QuickAction(R.drawable.ic_qa_timer, "Stopwatch", { StopwatchState.running }) {
+            if (StopwatchState.running) StopwatchState.pause(this) else StopwatchState.start(this)
+        }
         list += QuickAction(R.drawable.ic_qa_tasks, "Tasks", { IosWidgets.loadReminders(this).any { !it.second } }) {
             if (::island.isInitialized) island.collapse()
             root.postDelayed({ showTasksPanel() }, 160)
@@ -1386,6 +1452,9 @@ class MainActivity : Activity() {
         list += QuickAction(R.drawable.ic_qa_timer, "Timer", { TimerState.running }) {
             if (::island.isInitialized) island.collapse()
             root.postDelayed({ showTimerPopup() }, 160)
+        }
+        list += QuickAction(R.drawable.ic_qa_timer, "Stopwatch", { StopwatchState.running }) {
+            if (StopwatchState.running) StopwatchState.pause(this) else StopwatchState.start(this)
         }
         list += QuickAction(R.drawable.ic_qa_tasks, "Tasks", { IosWidgets.loadReminders(this).any { !it.second } }) {
             if (::island.isInitialized) island.collapse()
@@ -6027,8 +6096,8 @@ class MainActivity : Activity() {
         val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val media = buildMedia(c, appIcon, duration, pkg)
         island.put(IslandActivity(
-            "music", art, R.drawable.ic_music, Color.WHITE, title, artist, null, playing, 0xFFFF9F0A.toInt(),
-            media = media
+            "music", art, R.drawable.ic_music, Color.WHITE, title, artist, null, playing, IslandColors.fromArt(art, 0xFFFF9F0A.toInt()),
+            media = media, open = { openMusicApp() }
         ))
     }
 
@@ -6051,7 +6120,8 @@ class MainActivity : Activity() {
         for (o in items) {
             val app = allApps.firstOrNull { it.packageName == o.pkg }
             val accent = when (o.type) {
-                "navigation", "call" -> 0xFF30D158.toInt()
+                "navigation" -> 0xFF64D2FF.toInt()
+                "call" -> 0xFF30D158.toInt()
                 "clock" -> 0xFFFF9F0A.toInt()
                 "recording" -> 0xFFFF453A.toInt()
                 "workout" -> 0xFFA7F432.toInt()
@@ -6066,8 +6136,15 @@ class MainActivity : Activity() {
             val ai = o.type == "assistant"
             val title = if (ai) IslandServices.aiPkgs[o.pkg] ?: app?.label ?: o.title else o.title
             val sub = if (ai) o.text.ifBlank { "Talking…" } else o.text
+            val pct = if (o.progressMax > 0) o.progress.toFloat() / o.progressMax else -1f
+            val accessory: ((Context) -> View)? = when {
+                o.type == "recording" -> ({ ctx: Context -> PulseDotView(ctx) })
+                pct >= 0f -> ({ ctx: Context -> ProgressRingView(ctx, accent, { pct }, tick = false) })
+                else -> null
+            }
             island.put(IslandActivity("ongoing:${o.type}:${o.key}", app?.icon, R.drawable.ic_bolt, accent,
-                title, sub, if (ai) null else o.trailing(), o.type == "recording" || ai, accent, acts.take(4)))
+                title, sub, if (ai) null else o.trailing(), ai, accent, acts.take(4), accessory = accessory,
+                open = o.contentIntent?.let { pi -> { IslandServices.send(this, pi) } }))
         }
         if (ticking && (isActive || overlayIsland != null)) mainHandler.postDelayed(ongoingTicker, 1000)
     }
@@ -6529,14 +6606,21 @@ class MainActivity : Activity() {
 
     private fun refreshIslandTimer() {
         if (!::island.isInitialized) return
-        if (TimerState.running) {
+        if (TimerState.running || TimerState.paused) {
             timerWasRunning = true
-            island.put(IslandActivity("timer", null, R.drawable.ic_bolt, 0xFFFF9F0A.toInt(), "Timer",
-                "Ends in ${TimerState.format(TimerState.remaining)}", TimerState.format(TimerState.remaining),
-                false, 0xFFFF9F0A.toInt(), listOf(
-                    "Cancel" to { TimerState.cancel(this) },
-                    "+1 min" to { TimerState.start(this, ((TimerState.remaining / 60000L).toInt() + 1).coerceAtLeast(1)) }
-                )))
+            val paused = TimerState.paused
+            val left = if (paused) TimerState.pausedLeft else TimerState.remaining
+            val ring: (Context) -> View = { ctx -> ProgressRingView(ctx, 0xFFFF9F0A.toInt(), {
+                val total = TimerState.total
+                if (total <= 0) 0f else (if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining).toFloat() / total
+            }) }
+            island.put(IslandActivity("timer", null, R.drawable.ic_qa_timer, 0xFFFF9F0A.toInt(), if (paused) "Paused" else "Timer",
+                if (paused) "Paused · ${TimerState.format(left)} left" else "Ends in ${TimerState.format(left)}", TimerState.format(left),
+                false, 0xFFFF9F0A.toInt(),
+                if (paused) listOf("Resume" to { TimerState.resume(this) }, "Restart" to { TimerState.restart(this) }, "Cancel" to { TimerState.cancel(this) })
+                else listOf("Pause" to { TimerState.pause(this) }, "+1 min" to {
+                    TimerState.start(this, ((TimerState.remaining / 60000L).toInt() + 1).coerceAtLeast(1)) }, "Cancel" to { TimerState.cancel(this) }),
+                accessory = ring, open = { showTimerPopup() }))
         } else {
             island.remove("timer")
             if (timerWasRunning) {
@@ -6596,7 +6680,8 @@ class MainActivity : Activity() {
         if (!settings.island || (!isActive && overlayIsland == null)) return
         island.flash(IslandActivity("note", app?.icon, R.drawable.ic_music, Color.WHITE,
             title.ifBlank { app?.label ?: "Notification" }, text, null, false, Color.WHITE,
-            if (app != null) listOf("Open" to { launch(app, null) }) else emptyList()), 4500)
+            if (app != null) listOf("Open" to { launch(app, null) }) else emptyList(),
+            open = if (app != null) ({ launch(app, null) }) else null), 4500)
         haptic(root, HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
@@ -6837,6 +6922,16 @@ class MainActivity : Activity() {
         ContextCompat.registerReceiver(
             this, batteryReceiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_EXPORTED
         )?.let { updateBattery(it) }
+        ContextCompat.registerReceiver(this, islandSystemReceiver, IntentFilter().apply {
+            addAction(android.os.PowerManager.ACTION_POWER_SAVE_MODE_CHANGED)
+            addAction(android.app.NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED)
+            addAction(Intent.ACTION_POWER_DISCONNECTED)
+            addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_CONNECTED)
+            addAction(android.bluetooth.BluetoothDevice.ACTION_ACL_DISCONNECTED)
+        }, ContextCompat.RECEIVER_EXPORTED)
+        StopwatchState.load(this)
+        StopwatchState.add(stopwatchListener)
+        refreshIslandStopwatch()
     }
 
     private fun updateBattery(i: Intent) {
@@ -6858,9 +6953,10 @@ class MainActivity : Activity() {
         if (::island.isInitialized && wasCharging == false && batteryCharging) {
             if (settings.gilbertEmotions) island.faceReact("excited", 3000)
             if (settings.islandFace) { SoundFX.play(this, "happy"); island.say(listOf("Charging! ⚡ Thank you~", "Yay, power! 🔋", "Mmm, electricity 😋").random()) }
-            island.flash(IslandActivity(
+            if (!settings.islandChargingStay) island.flash(IslandActivity(
                 "charging", null, R.drawable.ic_bolt, 0xFF30D158.toInt(), "Charging", "Battery $batteryLevel%",
-                "$batteryLevel%", false, 0xFF30D158.toInt()
+                "$batteryLevel%", false, 0xFF30D158.toInt(),
+                accessory = { ProgressRingView(it, 0xFF30D158.toInt(), { batteryLevel / 100f }, tick = false) }
             ), 4500)
         }
         if (::island.isInitialized) {
@@ -6869,7 +6965,8 @@ class MainActivity : Activity() {
                 lastLowWarn = warnAt
                 haptic(root, HapticFeedbackConstants.LONG_PRESS)
                 island.flash(IslandActivity("lowbattery", null, R.drawable.ic_cc_battery, 0xFFFF453A.toInt(), "Low Battery",
-                    "$batteryLevel% remaining", "$batteryLevel%", false, 0xFFFF453A.toInt()), 5000)
+                    "$batteryLevel% remaining", "$batteryLevel%", false, 0xFFFF453A.toInt(),
+                    accessory = { ProgressRingView(it, 0xFFFF453A.toInt(), { batteryLevel / 100f }, tick = false) }), 5000)
             }
             if (batteryCharging) lastLowWarn = null
             if (batteryCharging && batteryLevel >= 100 && !fullShown) {
@@ -6878,6 +6975,13 @@ class MainActivity : Activity() {
                     "", "100%", false, 0xFF30D158.toInt()), 4000)
             }
             if (!batteryCharging) fullShown = false
+        }
+        // Settings › Dynamic Island › Keep Charging Shown: a persistent charging activity.
+        if (::island.isInitialized) {
+            if (settings.islandChargingStay && batteryCharging) island.put(IslandActivity("charging", null, R.drawable.ic_bolt,
+                0xFF30D158.toInt(), "Charging", "Battery $batteryLevel%", "$batteryLevel%", false, 0xFF30D158.toInt(),
+                accessory = { ProgressRingView(it, 0xFF30D158.toInt(), { batteryLevel / 100f }, tick = false) }))
+            else if (settings.islandChargingStay && !batteryCharging) island.remove("charging")
         }
         wasCharging = batteryCharging
     }
