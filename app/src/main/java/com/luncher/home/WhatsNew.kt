@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        205 to listOf("🏝 Much smoother Dynamic Island: it no longer re-lays out the whole screen on every frame while it grows or shrinks — the view resizes once, and the shape morphs on the graphics thread (true 120 Hz)",
+            "🏝 The small island contents stay centred at their real size while it morphs, so nothing jumps at the end"),
         204 to listOf("👆 Tap the Dynamic Island three times fast to hide it completely, touch area too, so it's never in the way of a search bar (Pinterest…). It comes back on the Home Screen or after 30 minutes. Switch: Settings › Dynamic Island › Triple-tap to Hide",
             "🏝 No more squashed/compressed look: the island keeps its proper shape every time it changes size (lyrics, songs, pop-ups)"),
         203 to listOf("🏝 Smoother Dynamic Island (120 Hz feel): it no longer slows down and then rushes — a new size keeps the current speed instead of restarting, the springs are quicker with no slow tail, and the corners morph with the size",

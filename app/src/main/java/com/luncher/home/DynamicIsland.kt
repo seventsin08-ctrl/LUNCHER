@@ -129,9 +129,14 @@ class DynamicIsland(
         background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(20).toFloat() }
         outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) {
-                val r = if (toolsMode && toolsShape != "pill" && toolsShape != "leaf") toolsRadius(view.height.toFloat())
-                    else minOf(view.height / 2f, dp(40).toFloat())
-                outline.setRoundRect(0, 0, view.width, view.height, r)
+                // While morphing, the island's shape is this visual size (centred at the top); the view
+                // itself only changes size at the start and the end, so nothing re-lays out each frame.
+                val w = if (visW > 0) minOf(visW, view.width) else view.width
+                val h = if (visH > 0) minOf(visH, view.height) else view.height
+                val l = (view.width - w) / 2
+                val r = if (toolsMode && toolsShape != "pill" && toolsShape != "leaf") toolsRadius(h.toFloat())
+                    else minOf(h / 2f, dp(40).toFloat())
+                outline.setRoundRect(l, 0, l + w, h, r)
             }
         }
         clipToOutline = true
@@ -1608,51 +1613,67 @@ class DynamicIsland(
         targetW = w; targetH = h
         pill.post { positionSide() }
         val lp = pill.layoutParams as FrameLayout.LayoutParams
-        val startW = if (pill.width > 0) pill.width else lp.width
-        val startH = if (pill.height > 0) pill.height else lp.height
         val bg = pill.background as? GradientDrawable
-        val startR = bg?.cornerRadius ?: radius
         reportZone(h)
-        if (Motion.scale <= 0f) {
-            if (!toolsMode) bg?.cornerRadius = radius
-            lp.width = w; lp.height = h; pill.layoutParams = lp; return
-        }
-        // Already heading there: don't restart (restarting mid-way is what made it slow down, then rush).
+        if (!toolsMode) bg?.cornerRadius = radius
+        fitChildren(w, h)
         val ws = widthSpring; val hs = heightSpring
-        if (ws != null && hs != null && ws.isRunning && hs.isRunning) {
+        val running = ws != null && hs != null && (ws.isRunning || hs.isRunning)
+        if (Motion.scale <= 0f) {
+            ws?.cancel(); hs?.cancel(); finishSize(w, h); return
+        }
+        // Already heading somewhere: just change where to, keeping the speed (no slow-down-then-rush).
+        if (running) {
             if (lastW == w && lastH == h) return
-            lastW = w; lastH = h; radiusTo = radius
-            ws.animateToFinalPosition(w.toFloat()); hs.animateToFinalPosition(h.toFloat())   // keeps its speed
+            lastW = w; lastH = h
+            growTo(maxOf(lp.width, w), maxOf(lp.height, h))
+            ws!!.animateToFinalPosition(w.toFloat()); hs!!.animateToFinalPosition(h.toFloat())
             return
         }
-        lastW = w; lastH = h; radiusFrom = startR; radiusTo = radius; hFrom = startH
-        widthSpring?.cancel(); heightSpring?.cancel()
-        // Smoother morphing (iPhone feature 6): a big change in width gives a soft, gooey squash
-        // that springs back, so the island feels like liquid instead of a resizing box.
-        // Never while opening/closing a panel: there the squash read as the contents being compressed.
-        val k = if (squash && morphOn && !toolsMode && !expanded) Ios.squash(startW, w, dp(40)) else null
-        if (!squash) pill.scaleY = pill.scaleX
-        if (k != null) {
-            pill.scaleY = sizeScale * k
-            Motion.spring(pill, DynamicAnimation.SCALE_Y, sizeScale, Motion.BOUNCY)
-        }
-        widthSpring = springInt(startW, w) { v -> lp.width = v; pill.requestLayout() }
-        heightSpring = springInt(startH, h) { v ->
-            lp.height = v; pill.requestLayout()
-            // The corners follow the size smoothly instead of jumping at the start.
-            if (!toolsMode) {
-                val span = (lastH - hFrom).toFloat()
-                val f = if (abs(span) < 1f) 1f else ((v - hFrom) / span).coerceIn(0f, 1f)
-                bg?.cornerRadius = radiusFrom + (radiusTo - radiusFrom) * f
-            }
-        }
-        heightSpring?.addEndListener { _, _, _, _ -> if (!toolsMode) bg?.cornerRadius = radiusTo }
+        val startW = if (pill.width > 0) pill.width else lp.width
+        val startH = if (pill.height > 0) pill.height else lp.height
+        if (startW == w && startH == h) { finishSize(w, h); return }
+        lastW = w; lastH = h
+        pill.scaleY = pill.scaleX
+        // One layout now (big enough for both sizes), then the shape alone morphs on the render
+        // thread every frame (outline only, no layout), and one layout at the end. Smooth at 120 Hz.
+        visW = startW; visH = startH
+        growTo(maxOf(startW, w), maxOf(startH, h))
+        pill.invalidateOutline()
+        val done = { if (widthSpring?.isRunning != true && heightSpring?.isRunning != true) finishSize(lastW, lastH) }
+        widthSpring = springInt(startW, w) { v -> visW = v; pill.invalidateOutline() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
+        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
     }
+
+    /** Current animated shape size (0 = the view's own size). */
+    private var visW = 0
+    private var visH = 0
     private var lastW = 0
     private var lastH = 0
-    private var hFrom = 0
-    private var radiusFrom = 0f
-    private var radiusTo = 0f
+
+    private fun growTo(w: Int, h: Int) {
+        val lp = pill.layoutParams as FrameLayout.LayoutParams
+        if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; pill.layoutParams = lp }
+    }
+
+    private fun finishSize(w: Int, h: Int) {
+        visW = 0; visH = 0
+        growTo(w, h)
+        pill.invalidateOutline()
+    }
+
+    /** The small (compact) contents keep the target size, centred, so they never sit in a too-big box. */
+    private fun fitChildren(w: Int, h: Int) {
+        for (v in listOf(compact, face)) {
+            val clp = v.layoutParams as? FrameLayout.LayoutParams ?: continue
+            if (clp.width != w || clp.height != h) {
+                clp.width = w; clp.height = h; clp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; v.layoutParams = clp
+            }
+        }
+        (toolsRow.layoutParams as? FrameLayout.LayoutParams)?.let { tlp ->
+            if (tlp.width != w) { tlp.width = w; tlp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; toolsRow.layoutParams = tlp }
+        }
+    }
 
     var morphOn = true
 
