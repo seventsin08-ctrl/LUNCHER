@@ -186,7 +186,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 background = Glass.panel(act, 26f)
             }
-            val room = g.contentH - dp(52) - dp(28)   // under the status ring, above Search
+            val room = g.contentH - dp(52) - dp(28) - (if (switcherOn?.invoke() == true) dp(52) else 0)   // above Search (and the switcher)
             val fit = shownDock.take(((room - dp(16)) / dp(56)).coerceAtLeast(1))
             for (a in fit) dockCol.addView(icon(a, false, size = 46), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, dp(5), 0, dp(5)) })
             val dockH = (fit.size * dp(56) + dp(16)).coerceAtMost(room)
@@ -199,6 +199,13 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openSearch() }
         }, at(if (g.dockW > 0) g.dockLeft + (g.dockW - dp(44)) / 2 else W - g.side - dp(44),
             g.top + g.contentH - dp(44), dp(44), dp(44)))
+
+        // ---- App Switcher button, above Search: your recent apps, sideways.
+        if (switcherOn?.invoke() == true) page.addView(SwitcherIcon(act).also { edge += it }.apply {
+            background = Glass.panel(act, 22f)
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openSwitcher() }
+        }, at(if (g.dockW > 0) g.dockLeft + (g.dockW - dp(44)) / 2 else W - g.side - dp(44),
+            g.top + g.contentH - dp(44) - dp(52), dp(44), dp(44)))
 
         // ---- The Dynamic Island, on top of the Duo page (music, timers, charging… live).
         val pill = LinearLayout(act).apply {
@@ -237,6 +244,10 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     var animated: (() -> Boolean)? = null
     /** "Stay in Duo": whether the button is allowed, whether it's on, and how to change it. */
     var lockAllowed: (() -> Boolean)? = null
+    /** Sideways App Switcher: recent apps (newest first, with when they were used), and closing one. */
+    var recents: (() -> List<Pair<AppInfo, Long>>)? = null
+    var onRemoveRecent: ((AppInfo) -> Unit)? = null
+    var switcherOn: (() -> Boolean)? = null
     var locked: (() -> Boolean)? = null
     var onLock: ((Boolean) -> Unit)? = null
     private fun anim() = animated?.invoke() != false
@@ -722,6 +733,98 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             if (popupKind == "controls-auto") { land?.removeCallbacks(autoClose); land?.postDelayed(autoClose, 2600) }
         } else openControls(true)
         return true
+    }
+
+    /** Two small stacked cards (the App Switcher symbol). */
+    private class SwitcherIcon(c: Context) : View(c) {
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; color = Color.WHITE }
+        private val r = RectF()
+        override fun onDraw(cv: Canvas) {
+            val d = resources.displayMetrics.density; p.strokeWidth = 1.8f * d
+            val cx = width / 2f; val cy = height / 2f
+            r.set(cx - 8f * d, cy - 6f * d, cx + 3f * d, cy + 8f * d); cv.drawRoundRect(r, 2.5f * d, 2.5f * d, p)
+            p.alpha = 150
+            r.set(cx - 3f * d, cy - 9f * d, cx + 8f * d, cy + 5f * d); cv.drawRoundRect(r, 2.5f * d, 2.5f * d, p)
+            p.alpha = 255
+        }
+    }
+
+    /** App Switcher, sideways (the phone's own switcher can't turn): recent apps as cards — tap to open, swipe a card up to close it. */
+    fun openSwitcher() {
+        if (!isShowing) return
+        val list = recents?.invoke().orEmpty().toMutableList()
+        val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(16), 0, dp(12)) }
+        val title = TextView(act).apply {
+            text = if (list.isEmpty()) "No Recent Apps" else "Recent Apps"; textSize = 15f; setTextColor(0xCCFFFFFF.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.CENTER
+        }
+        box.addView(title)
+        val cardW = minOf(dp(180), W / 4); val cardH = minOf(dp(230), H - dp(130))
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(40), dp(20), dp(40), dp(20)); clipChildren = false; clipToPadding = false }
+        val scroller = android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(row) }
+        fun ago(t: Long): String {
+            if (t <= 0) return ""
+            val m = (System.currentTimeMillis() - t) / 60000
+            return when { m < 1 -> "Just now"; m < 60 -> "${m}m ago"; m < 1440 -> "${m / 60}h ago"; else -> "${m / 1440}d ago" }
+        }
+        for ((i, pair) in list.withIndex()) {
+            val (a, t) = pair
+            val card = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                background = material(26); elevation = dp(6).toFloat()
+            }
+            card.addView(ImageView(act).apply {
+                setImageBitmap(a.icon); scaleType = ImageView.ScaleType.FIT_CENTER
+            }, LinearLayout.LayoutParams(dp(72), dp(72)))
+            card.addView(TextView(act).apply {
+                text = a.label; textSize = 14f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), 0, dp(10), 0)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+            ago(t).takeIf { it.isNotEmpty() }?.let { s2 -> card.addView(TextView(act).apply {
+                text = s2; textSize = 11f; setTextColor(0x99FFFFFF.toInt()); gravity = Gravity.CENTER }) }
+            // Tap opens; drag up flings the card away and closes it from Recents.
+            var downY = 0f; var dragging = false
+            card.setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { downY = e.rawX; dragging = false; v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start() }
+                    MotionEvent.ACTION_MOVE -> {
+                        // The page is turned 90°, so the card's "up" is sideways on the real screen.
+                        val up = ((e.rawX - downY) * (if (turn > 0) 1f else -1f)).coerceAtLeast(0f)
+                        if (up > dp(12)) { dragging = true; scroller.requestDisallowInterceptTouchEvent(true) }
+                        if (dragging) { v.translationY = -up; v.alpha = (1f - up / dp(220)).coerceAtLeast(0.2f) }
+                    }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                        if (dragging && -v.translationY > dp(80)) {
+                            v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            v.animate().translationY(-H.toFloat()).alpha(0f).setDuration(200).withEndAction {
+                                row.removeView(v); onRemoveRecent?.invoke(a); list.remove(pair)
+                                if (row.childCount == 0) { title.text = "No Recent Apps"; land?.postDelayed({ if (popupKind == "switcher") closePopup() }, 250) }
+                            }.start()
+                        } else if (dragging) {
+                            v.animate().translationY(0f).alpha(1f).setDuration(220).setInterpolator(spring).start()
+                        } else if (e.actionMasked == MotionEvent.ACTION_UP) {
+                            v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                            closePopup(true); onLaunch?.invoke(a, v)
+                        }
+                    }
+                }
+                true
+            }
+            row.addView(card, LinearLayout.LayoutParams(cardW, cardH).apply { if (i > 0) marginStart = dp(16) })
+            if (anim()) {
+                card.alpha = 0f; card.translationY = dp(40).toFloat(); card.scaleX = 0.9f; card.scaleY = 0.9f
+                card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(60L + i * 40L)
+                    .setDuration((340 * Motion.scale).toLong()).setInterpolator(spring).start()
+            }
+        }
+        box.addView(scroller, LinearLayout.LayoutParams(MATCH_PARENT, cardH + dp(40)).apply { topMargin = dp(6) })
+        box.addView(TextView(act).apply {
+            text = if (list.isEmpty()) "Apps you open will show here" else "Tap to open  ·  Swipe a card up to close it"
+            textSize = 12f; setTextColor(0x80FFFFFF.toInt()); gravity = Gravity.CENTER
+        })
+        showPopup("switcher", box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL), dim = true)
+        blurBehind(true)
     }
 
     /** Search, sideways: a field, matching apps, a web search, and an on-page keyboard (no rotating). */

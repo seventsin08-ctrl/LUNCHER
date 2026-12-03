@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        210 to listOf("🗂 iPhone Duo has its own sideways App Switcher: tap the stacked-cards button above Search. Your recent apps show as cards turned with the page — tap to open, swipe a card up to close it",
+            "ℹ️ The phone's own Recents screen (swipe up and hold) is drawn by Android and always stays upright — use the Duo button for a sideways one",
+            "⚙️ Turn it off in Settings → iPhone Duo → Sideways App Switcher"),
         209 to listOf("🛠 Fixed: coming back to the iPhone Duo page from an app (Back swipe or anything else) could leave it empty — no apps, no dock, no photo. The page now fills itself back in the moment your apps and photos are loaded"),
         208 to listOf("🔒 Stay in Duo really stays: while locked, the Back swipe, the Back button and Home no longer leave the Duo page (they only close what's open on it). Tap the battery → \"Staying in Duo\" to unlock"),
         207 to listOf("🔒 Stay in Duo: tap the battery on the Duo page, then \"Stay in Duo\" — the Duo page stays even when you turn the phone upright, like iPhone's rotation lock. A small lock shows in the status bar",

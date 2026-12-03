@@ -5563,6 +5563,8 @@ class MainActivity : Activity() {
     // ================================================================ App Switcher
 
     private fun openSwitcher() {
+        // On the sideways Duo page, the switcher turns with it.
+        if (::landscape.isInitialized && landscape.isShowing && settings.duoSwitcher) { landscape.openSwitcher(); return }
         val entries = switcherEntries()
         haptic(root, HapticFeedbackConstants.CONTEXT_CLICK)
         animateBlur(dp(24).toFloat(), dur(300))
@@ -7268,6 +7270,9 @@ class MainActivity : Activity() {
             appleBar = { settings.duoAppleBar }
             animated = { settings.duoAnimations }
             lockAllowed = { settings.duoLockButton }
+            switcherOn = { settings.duoSwitcher }
+            recents = { switcherEntries().map { it.app to it.lastUsed } }
+            onRemoveRecent = { a -> dismissFromSwitcher(a) }
             locked = { settings.duoLockButton && settings.duoLock }
             onLock = { on -> settings.duoLock = on }
             searchApps = { allApps }

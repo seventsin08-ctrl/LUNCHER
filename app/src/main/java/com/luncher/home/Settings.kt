@@ -771,6 +771,10 @@ class Settings(ctx: Context) {
     var duoLock: Boolean
         get() = p.getBoolean("s_duo_lock", false)
         set(v) = put("s_duo_lock", v)
+    /** Duo page: a sideways App Switcher (button above Search). */
+    var duoSwitcher: Boolean
+        get() = p.getBoolean("s_duo_switcher", true)
+        set(v) = put("s_duo_switcher", v)
     /** Duo page: Apple-style animations (page arrival, keyboard, dock). */
     var duoAnimations: Boolean
         get() = p.getBoolean("s_duo_anim", true)
