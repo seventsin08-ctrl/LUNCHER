@@ -721,6 +721,8 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
+        // Back on the Home Screen: the island just stays where it is instead of animating back in.
+        if (::island.isInitialized) island.settleInstantly(700)
         DuoGuard.armed = false
         // Came back because the phone's Recents was closed over Duo: show the Duo App Switcher instead.
         if (DuoGuard.bounced) {
@@ -1038,7 +1040,7 @@ class MainActivity : Activity() {
         if (mode == "off" || !settings.island) { island.remove("info"); return }
         InfoData.startSteps(this)
         InfoData.refreshWeather(this)
-        val kinds = listOf("weather", "date", "steps", "events", "calories")
+        val kinds = listOf("weather", "date", "steps", "events", "calories", "timer")
         var a: IslandActivity? = null
         if (mode == "cycle") {
             if (advance) infoCycle++
@@ -1069,7 +1071,48 @@ class MainActivity : Activity() {
         "calories" -> if (InfoData.stepsToday < 0) null else IslandActivity("info", infoIcon("cal2", "🔥", 0xFFFF9500.toInt()), 0, 0, "kcal",
             "Burned today", String.format(java.util.Locale.getDefault(), "%.1f", InfoData.calories()), false, 0xFFFF9F0A.toInt(),
             custom = { InfoViews.stepsIsland(it) })
+        // A timer always within reach: tap the island, pick minutes, it starts (the live countdown takes over).
+        "timer" -> if (TimerState.running || TimerState.paused) null else IslandActivity("info", null, R.drawable.ic_qa_timer,
+            0xFFFF9F0A.toInt(), "Timer", "Tap to start a timer", "Start", false, 0xFFFF9F0A.toInt(),
+            custom = { timerIslandPanel(it) })
         else -> null
+    }
+
+    /** Island Timer panel: quick minutes, or the full dial. */
+    private fun timerIslandPanel(ctx: android.app.Activity): View = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(4), dp(4), dp(4), dp(6))
+        addView(TextView(ctx).apply {
+            text = "Timer"; setTextColor(Color.WHITE); textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        addView(TextView(ctx).apply {
+            text = "Pick how long — it starts right away"; setTextColor(0x99FFFFFF.toInt()); textSize = 13f
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        for (row in listOf(listOf(1, 3, 5, 10), listOf(15, 20, 30, 60))) {
+            val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+            for (m in row) {
+                line.addView(TextView(ctx).apply {
+                    text = if (m == 60) "1 h" else "$m min"
+                    gravity = Gravity.CENTER; textSize = 15f; setTextColor(0xFFFF9F0A.toInt())
+                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+                    background = Glass.pill(0x33FF9F0A, dp(20).toFloat())
+                    isClickable = true
+                    setOnClickListener {
+                        haptic(it, HapticFeedbackConstants.CONFIRM)
+                        island.collapse()
+                        TimerState.start(this@MainActivity, m)
+                        refreshIslandTimer(); updateInfoIsland(false)
+                    }
+                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
+            }
+            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        addView(TextView(ctx).apply {
+            text = "Custom…"; gravity = Gravity.CENTER; textSize = 15f; setTextColor(Color.WHITE)
+            background = Glass.pill(0x33FFFFFF, dp(20).toFloat()); isClickable = true
+            setOnClickListener { haptic(it); island.collapse(); showTimerPicker(null) }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(42)).apply { setMargins(dp(4), dp(8), dp(4), 0) })
     }
 
     /** The tap strip at the camera (above the status bar) that opens the island tools. */
@@ -1326,6 +1369,8 @@ class MainActivity : Activity() {
         ov.popupMs = island.popupMs
         ov.sizeScale = island.sizeScale; ov.style = island.style; ov.anim = island.anim
         ov.offsetX = 0f
+        // It appears already in place and at its size (no swing-in or growing every time you open an app).
+        ov.settleInstantly(900)
         ov.applyLook()
         ov.setTopInset(0)
         val lp = android.view.WindowManager.LayoutParams(
@@ -1387,6 +1432,7 @@ class MainActivity : Activity() {
         if (runCatching { wm.addView(holder, lp) }.isFailure) return
         DragPass.watch(wm, holder)
         overlayIsland = ov; overlayRoot = holder; overlayWm = wm; overlayLp = lp
+        overlayAttachedAt = android.os.SystemClock.uptimeMillis()
         ov.gameQuiet = GameState.playing
         island.mirror = ov
         ov.setPrivacy(privacyNow.first, privacyNow.second)
@@ -1396,6 +1442,7 @@ class MainActivity : Activity() {
     }
 
     private var overlaySlide: android.animation.ValueAnimator? = null
+    private var overlayAttachedAt = 0L
 
     /**
      * Over apps: if the island pokes past the side of the screen (after you drag it, or when it grows
@@ -1466,6 +1513,10 @@ class MainActivity : Activity() {
         val targetY = l.y.coerceIn(0, (sh - r.height - dp(24)).coerceAtLeast(0))
         if (target == l.x && targetY == l.y) return
         overlaySlide?.cancel()
+        // Right after opening an app, snap into place instead of sliding (it should just be there).
+        if (android.os.SystemClock.uptimeMillis() - overlayAttachedAt < 1200) {
+            l.x = target; l.y = targetY; runCatching { overlayWm?.updateViewLayout(r, l) }; return
+        }
         val fx = l.x; val fy = l.y
         overlaySlide = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 260; interpolator = android.view.animation.DecelerateInterpolator(2f)

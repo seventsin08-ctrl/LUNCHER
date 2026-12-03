@@ -888,6 +888,7 @@ class DynamicIsland(
     }
 
     private fun refresh() {
+        pill.post { updateAirBeats() }
         val a = current()
         if (a?.media == null) useBeats(false)
         if (!enabled || (a == null && (gameQuiet || (!alwaysShow && !toolsOn && !faceOn)))) {
@@ -907,7 +908,14 @@ class DynamicIsland(
             return
         }
         if (a == null) compact.visibility = View.INVISIBLE else { compact.visibility = View.VISIBLE; bind(a) }
-        if (pill.visibility != View.VISIBLE) {
+        if (pill.visibility != View.VISIBLE && calmNow()) {
+            // Switching apps: the island is simply already there — no swing-in, no growing.
+            pill.visibility = View.VISIBLE
+            onShownChanged?.invoke(true)
+            pill.animate().cancel(); Motion.cancel(pill)
+            pill.alpha = 1f; pill.rotationX = 0f; pill.translationY = 0f
+            pill.scaleX = sizeScale; pill.scaleY = sizeScale; pill.translationX = offsetX
+        } else if (pill.visibility != View.VISIBLE) {
             pill.visibility = View.VISIBLE
             onShownChanged?.invoke(true)
             pill.alpha = 0f
@@ -964,6 +972,46 @@ class DynamicIsland(
     }
     private var searching = false
     private var shimmering = false
+    /**
+     * For a moment after the island (re)appears on a new screen — opening an app, going home —
+     * it takes its place and size instantly instead of animating there, so it stays put.
+     */
+    private var calmUntil = 0L
+    fun settleInstantly(ms: Long = 700) { calmUntil = android.os.SystemClock.uptimeMillis() + ms }
+    private fun calmNow() = android.os.SystemClock.uptimeMillis() < calmUntil
+
+    /** Music beat: the rainbow line jumps with the bass (Air Glass, while a song plays). */
+    private val airBeat: (Float) -> Unit = { s -> kickRainbow(s) }
+    private var airBeatsOn = false
+    private fun updateAirBeats() {
+        val want = style == "air" && enabled && pill.visibility == View.VISIBLE &&
+            activities.values.any { it.media?.playing() == true }
+        if (want == airBeatsOn) return
+        airBeatsOn = want
+        if (want) { Beats.listeners += airBeat; Beats.start(act) } else { Beats.listeners -= airBeat; Beats.stop() }
+    }
+    private fun kickRainbow(strength: Float) {
+        if (Motion.scale <= 0f || airGlass.visibility != View.VISIBLE || !airGlass.isShown) return
+        // Don't cut short a bigger ripple (a notification).
+        if (wobbleAnim?.isRunning == true && airDrawable.wobble > strength * 0.5f) return
+        wobbleAnim?.cancel()
+        val amp = (0.35f + 0.55f * strength).coerceIn(0f, 0.9f)
+        val t0 = airDrawable.wobbleT
+        wobbleAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (420 * Motion.scale).toLong()
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val p = it.animatedValue as Float
+                airDrawable.wobble = amp * (1f - p) * (1f - p)
+                airDrawable.wobbleT = t0 + p * 16f
+                airGlass.invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { airDrawable.wobble = 0f; airGlass.invalidate() }
+            })
+            start()
+        }
+    }
     /** Notification pop: the rainbow line ripples like a plucked string, then settles. */
     private var wobbleAnim: android.animation.ValueAnimator? = null
     private fun vibrateRainbow() {
@@ -1801,7 +1849,7 @@ class DynamicIsland(
         fitChildren(w, h)
         val ws = widthSpring; val hs = heightSpring
         val running = ws != null && hs != null && (ws.isRunning || hs.isRunning)
-        if (Motion.scale <= 0f) {
+        if (Motion.scale <= 0f || calmNow()) {
             ws?.cancel(); hs?.cancel(); finishSize(w, h); return
         }
         // Already heading somewhere: just change where to, keeping the speed (no slow-down-then-rush).
