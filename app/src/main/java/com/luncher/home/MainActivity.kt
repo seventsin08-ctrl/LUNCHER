@@ -7453,7 +7453,12 @@ class MainActivity : Activity() {
 
     /** Phone angle → StandBy / Landscape Home (rules + tests in Ios.TiltMachine). */
     private fun onTilt(deg: Int) {
-        if (!::standBy.isInitialized || !::landscape.isInitialized) return
+        // Never let a sideways screen take the launcher down (a crash makes the phone drop it as Home app).
+        runCatching { onTiltInner(deg) }.onFailure { android.util.Log.w("Luncher", "tilt", it) }
+    }
+
+    private fun onTiltInner(deg: Int) {
+        if (!::standBy.isInitialized || !::landscape.isInitialized || !::sideClock.isInitialized) return
         // Keep the machine in step with what's really on screen (a panel may have been closed by Back).
         tilt.showing = when { sideClock.isShowing || landscape.isShowing -> "landscape"; standBy.isShowing -> "standby"; else -> null }
         if (tilt.showing != null) tilt.showingTurn = when { sideClock.isShowing -> sideClock.turn; landscape.isShowing -> landscape.turn; else -> standBy.turn }

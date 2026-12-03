@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        215 to listOf("🛠 Fixed: turning the phone sideways crashed Apple Launcher in 214 (the phone then stopped using it as the Home app and the Home Screen showed empty). The Sideways Clock now opens properly, and tilting can never crash the launcher"),
         214 to listOf("🕰 iPhone Duo is gone — turning the phone sideways now shows the Sideways Clock: a big clock on one half and an Apple-style Timer on the other",
             "⏱ Timer like the Clock app: pick the length, Start, an orange ring counts down with the time it ends, Pause / Resume / Cancel (the phone's Clock app rings it)",
             "➕ Up to 3 slides — swipe between them. Each half can be a Clock, Analog Clock, Timer, Stopwatch, Date or Battery",

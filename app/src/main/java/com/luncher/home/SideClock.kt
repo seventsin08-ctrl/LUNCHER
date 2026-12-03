@@ -32,7 +32,7 @@ import kotlin.math.sin
  * one half a clock, the other a timer, in Apple's style. Up to three slides (swipe between them);
  * what each half shows is chosen in Settings → Sideways Clock.
  */
-class SideClock(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLayer(act, root, stage, "sideclock") {
+class SideClock(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLayer(act, root, stage, "landscape") {
     companion object {
         /** Everything a half can show: id to name. */
         val KINDS = linkedMapOf(

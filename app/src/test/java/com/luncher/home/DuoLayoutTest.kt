@@ -35,3 +35,11 @@ class DuoLayoutTest {
         }
     }
 }
+
+/** Every full-screen layer must use an id the Stage knows (an unknown id crashed the launcher in 214). */
+class SideClockIdTest {
+    @org.junit.Test fun sideClockIdIsRegistered() {
+        Ios.byId("landscape")
+        org.junit.Assert.assertTrue(SideClock.KINDS.containsKey("timer"))
+    }
+}
