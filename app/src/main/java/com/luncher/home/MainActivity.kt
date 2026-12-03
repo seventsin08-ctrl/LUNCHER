@@ -2526,6 +2526,8 @@ class MainActivity : Activity() {
     }
 
     private fun rebuild() {
+        // The sideways Duo page follows the Home Screen (it filled in empty after coming back from an app).
+        if (::landscape.isInitialized && landscape.isShowing) mainHandler.post { landscape.refresh() }
         reflowPositions = captureReflowPositions()
         reflowRevision++
         resolveWidgetCollisions()
@@ -3337,6 +3339,7 @@ class MainActivity : Activity() {
                 mainHandler.post {
                     if (bmp != null) {
                         photoCache[id] = bmp
+                        if (::landscape.isInitialized && landscape.isShowing) landscape.refresh()
                         img.alpha = 0f
                         img.bitmap = bmp
                         img.animate().alpha(1f).setDuration(dur(300)).setInterpolator(EASE).start()

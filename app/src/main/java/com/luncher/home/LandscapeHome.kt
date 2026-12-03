@@ -64,8 +64,28 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     var onSearch: (() -> Unit)? = null
     private var slideshow: Runnable? = null
 
+    /** What the page was built with (apps, dock, photos). If the launcher was still loading, the page fills in later. */
+    private var builtSig = ""
+    private fun dataSig() = "${apps?.invoke()?.size ?: 0}|${dock?.invoke()?.size ?: 0}|${photos?.invoke()?.size ?: 0}"
+
+    /**
+     * Rebuild the Duo page in place when its apps / dock / photos changed — e.g. after coming back from an app,
+     * the launcher may reload and the page must not stay empty. No animation, nothing else changes.
+     */
+    fun refresh(force: Boolean = false): Boolean {
+        val l = pageLayer ?: return false
+        if (!isShowing || editing || popup != null || folderLayer != null) return false
+        if (!force && dataSig() == builtSig) return false
+        land?.removeCallbacks(tick)
+        l.removeAllViews(); slots.clear()
+        build(l)
+        land?.postDelayed(tick, 1000)
+        return true
+    }
+
     override fun build(l: FrameLayout) {
         pageLayer = l
+        builtSig = dataSig()
         l.setBackgroundColor(0x40000000)
         // Use the real window size (bars hide while this shows), not the smaller display size.
         val rw = root.width.takeIf { it > 0 } ?: act.resources.displayMetrics.widthPixels
@@ -229,6 +249,8 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     private val tick = object : Runnable {
         override fun run() {
             renderIsland(); renderMini(); batteryRing?.set(battery?.invoke() ?: 0, charging?.invoke() == true)
+            // Still empty from a reload? Fill in as soon as the apps / photos are there.
+            if (dataSig() != builtSig && refresh()) return
             appleStatus?.locked = locked?.invoke() == true
             appleStatus?.refresh(battery?.invoke() ?: 0, charging?.invoke() == true)
             land?.postDelayed(this, 1000)

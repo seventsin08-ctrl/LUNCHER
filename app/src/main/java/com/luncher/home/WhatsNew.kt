@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        209 to listOf("🛠 Fixed: coming back to the iPhone Duo page from an app (Back swipe or anything else) could leave it empty — no apps, no dock, no photo. The page now fills itself back in the moment your apps and photos are loaded"),
         208 to listOf("🔒 Stay in Duo really stays: while locked, the Back swipe, the Back button and Home no longer leave the Duo page (they only close what's open on it). Tap the battery → \"Staying in Duo\" to unlock"),
         207 to listOf("🔒 Stay in Duo: tap the battery on the Duo page, then \"Stay in Duo\" — the Duo page stays even when you turn the phone upright, like iPhone's rotation lock. A small lock shows in the status bar",
             "⚙️ The button can be turned off in Settings → iPhone Duo"),
