@@ -78,8 +78,9 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         if (!force && dataSig() == builtSig) return false
         land?.removeCallbacks(tick)
         l.removeAllViews(); slots.clear()
+        land?.removeCallbacks(navWatch)
         build(l)
-        land?.postDelayed(tick, 1000)
+        land?.postDelayed(tick, 1000); land?.postDelayed(navWatch, 150)
         return true
     }
 
@@ -250,6 +251,38 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     var switcherOn: (() -> Boolean)? = null
     /** Settings: hide the navigation bar too (full screen, but the phone's gestures then need two swipes). */
     var hideNav: (() -> Boolean)? = null
+    /** Settings: on Duo, swiping up from the bottom opens the Duo App Switcher instead of the phone's Recents. */
+    var ownRecents: (() -> Boolean)? = null
+    private fun ownsRecents() = switcherOn?.invoke() == true && ownRecents?.invoke() != false
+
+    // While the navigation bar is hidden, a swipe from the bottom edge reaches the launcher first:
+    // that swipe opens the Duo App Switcher, and the bar the phone brings back is hidden again
+    // right away, so its own Recents can't open on top of Duo.
+    private var edgeDownY = -1f
+    private var edgeDownAt = 0L
+    fun noteTouch(e: MotionEvent) {
+        if (!isShowing || !ownsRecents()) return
+        val screenH = root.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> if (e.rawY > screenH - dp(40)) { edgeDownY = e.rawY; edgeDownAt = e.eventTime } else edgeDownY = -1f
+            MotionEvent.ACTION_MOVE -> if (edgeDownY > 0 && edgeDownY - e.rawY > dp(36) && e.eventTime - edgeDownAt < 900) {
+                edgeDownY = -1f
+                land?.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                openSwitcher()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> edgeDownY = -1f
+        }
+    }
+    private val navWatch = object : Runnable {
+        override fun run() {
+            if (!isShowing) return
+            if (ownsRecents() && Build.VERSION.SDK_INT >= 30) {
+                val ins = act.window?.decorView?.rootWindowInsets
+                if (ins != null && ins.isVisible(WindowInsets.Type.navigationBars())) setBars(false)
+            }
+            land?.postDelayed(this, 150)
+        }
+    }
     var locked: (() -> Boolean)? = null
     var onLock: ((Boolean) -> Unit)? = null
     private fun anim() = animated?.invoke() != false
@@ -751,82 +784,146 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         }
     }
 
-    /** App Switcher, sideways (the phone's own switcher can't turn): recent apps as cards — tap to open, swipe a card up to close it. */
+    /** The app's main colour (its icon averaged), for the card face. */
+    private fun tone(b: android.graphics.Bitmap): Int = runCatching {
+        val px = android.graphics.Bitmap.createScaledBitmap(b, 6, 6, true)
+        var r = 0; var g = 0; var bl = 0; var n = 0
+        for (x in 0 until 6) for (y in 0 until 6) { val c = px.getPixel(x, y); if (Color.alpha(c) < 128) continue
+            r += Color.red(c); g += Color.green(c); bl += Color.blue(c); n++ }
+        if (n == 0) 0xFF2C2C2E.toInt() else Color.rgb(r / n, g / n, bl / n)
+    }.getOrDefault(0xFF2C2C2E.toInt())
+
+    /**
+     * App Switcher, sideways, the way iPhone does it: your recent apps as big rounded cards sliding in a deck
+     * (the newest on the right, older ones tucking in under it as you scroll), each with its icon and name above.
+     * Tap a card to open it, flick it up to close it, tap the background to go back.
+     */
     fun openSwitcher() {
         if (!isShowing) return
-        val list = recents?.invoke().orEmpty().toMutableList()
-        val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(0, dp(16), 0, dp(12)) }
-        val title = TextView(act).apply {
-            text = if (list.isEmpty()) "No Recent Apps" else "Recent Apps"; textSize = 15f; setTextColor(0xCCFFFFFF.toInt())
-            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); gravity = Gravity.CENTER
+        if (popupKind == "switcher") return
+        val list = recents?.invoke().orEmpty().reversed().toMutableList()   // newest on the right, like iOS
+        val box = FrameLayout(act).apply { setOnClickListener { closePopup() } }
+        val cardH = (H * 0.66f).toInt()
+        val cardW = minOf((cardH * 0.62f).toInt(), W / 3)
+        val gap = dp(18)
+        val headerH = dp(40)
+        val row = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.BOTTOM
+            val side = (W - cardW) / 2
+            setPadding(side, 0, side, 0); clipChildren = false; clipToPadding = false
         }
-        box.addView(title)
-        val cardW = minOf(dp(180), W / 4); val cardH = minOf(dp(230), H - dp(130))
-        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(40), dp(20), dp(40), dp(20)); clipChildren = false; clipToPadding = false }
-        val scroller = android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; clipChildren = false; addView(row) }
+        val scroller = object : android.widget.HorizontalScrollView(act) {}.apply {
+            isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER
+            clipChildren = false; clipToPadding = false; addView(row)
+        }
+        if (list.isEmpty()) box.addView(TextView(act).apply {
+            text = "No Recent Apps"; textSize = 17f; setTextColor(0xB3FFFFFF.toInt()); gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         fun ago(t: Long): String {
             if (t <= 0) return ""
             val m = (System.currentTimeMillis() - t) / 60000
-            return when { m < 1 -> "Just now"; m < 60 -> "${m}m ago"; m < 1440 -> "${m / 60}h ago"; else -> "${m / 1440}d ago" }
+            return when { m < 1 -> "Now"; m < 60 -> "${m}m ago"; m < 1440 -> "${m / 60}h ago"; else -> "${m / 1440}d ago" }
+        }
+        val columns = ArrayList<View>()
+        // iOS deck: cards left of centre slide under the next one and shrink a little.
+        fun deck() {
+            val mid = scroller.scrollX + W / 2f
+            for (c in columns) {
+                val center = c.left + c.width / 2f
+                val d = (center - mid) / (cardW + gap)          // 0 = centre, -1 = one card to the left
+                if (d < 0) {
+                    c.translationX = -d * (cardW + gap) * 0.42f  // tuck in under the card to its right
+                    val s = (1f + d * 0.05f).coerceAtLeast(0.86f); c.scaleX = s; c.scaleY = s
+                    c.alpha = (1f + d * 0.18f).coerceIn(0.45f, 1f)
+                } else { c.translationX = 0f; c.scaleX = 1f; c.scaleY = 1f; c.alpha = 1f }
+            }
         }
         for ((i, pair) in list.withIndex()) {
             val (a, t) = pair
-            val card = LinearLayout(act).apply {
-                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                background = material(26); elevation = dp(6).toFloat()
+            val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; clipChildren = false; elevation = dp(2 + i).toFloat() }
+            // Icon + name above the card (left-aligned, like iPhone).
+            val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(4), 0, 0, 0) }
+            head.addView(ImageView(act).apply { setImageBitmap(a.icon) }, LinearLayout.LayoutParams(dp(28), dp(28)))
+            head.addView(TextView(act).apply {
+                text = a.label; textSize = 14f; setTextColor(Color.WHITE); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+            col.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, headerH))
+            // The card: the app's own colour, its icon big in the middle, rounded like the iPhone screen.
+            val tc = tone(a.icon)
+            val card = FrameLayout(act).apply {
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    intArrayOf(androidx.core.graphics.ColorUtils.blendARGB(tc, Color.BLACK, 0.25f), androidx.core.graphics.ColorUtils.blendARGB(tc, Color.BLACK, 0.7f))).apply {
+                    cornerRadius = dp(30).toFloat() }
+                outlineProvider = object : android.view.ViewOutlineProvider() {
+                    override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(30).toFloat()) }
+                }
+                clipToOutline = true; elevation = dp(10).toFloat()
             }
-            card.addView(ImageView(act).apply {
-                setImageBitmap(a.icon); scaleType = ImageView.ScaleType.FIT_CENTER
-            }, LinearLayout.LayoutParams(dp(72), dp(72)))
+            card.addView(View(act).apply {   // soft glass sheen at the top
+                background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x33FFFFFF, 0x00FFFFFF))
+            }, FrameLayout.LayoutParams(MATCH_PARENT, cardH / 3, Gravity.TOP))
+            card.addView(ImageView(act).apply { setImageBitmap(a.icon); elevation = dp(6).toFloat() },
+                FrameLayout.LayoutParams(dp(84), dp(84), Gravity.CENTER).apply { bottomMargin = dp(18) })
             card.addView(TextView(act).apply {
-                text = a.label; textSize = 14f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
-                gravity = Gravity.CENTER; maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END; setPadding(dp(10), 0, dp(10), 0)
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+                text = a.label; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = 1
+            }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER).apply { topMargin = dp(66) })
             ago(t).takeIf { it.isNotEmpty() }?.let { s2 -> card.addView(TextView(act).apply {
-                text = s2; textSize = 11f; setTextColor(0x99FFFFFF.toInt()); gravity = Gravity.CENTER }) }
-            // Tap opens; drag up flings the card away and closes it from Recents.
-            var downY = 0f; var dragging = false
-            card.setOnTouchListener { v, e ->
+                text = s2; textSize = 12f; setTextColor(0x99FFFFFF.toInt()); gravity = Gravity.CENTER
+            }, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = dp(16) }) }
+            col.addView(card, LinearLayout.LayoutParams(cardW, cardH))
+            // Tap opens; flick up closes the app from Recents.
+            var down = 0f; var dragging = false
+            col.setOnTouchListener { v, e ->
                 when (e.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> { downY = e.rawX; dragging = false; v.animate().scaleX(0.96f).scaleY(0.96f).setDuration(90).start() }
+                    MotionEvent.ACTION_DOWN -> { down = e.rawX; dragging = false }
                     MotionEvent.ACTION_MOVE -> {
                         // The page is turned 90°, so the card's "up" is sideways on the real screen.
-                        val up = ((e.rawX - downY) * (if (turn > 0) 1f else -1f)).coerceAtLeast(0f)
+                        val up = ((e.rawX - down) * (if (turn > 0) 1f else -1f)).coerceAtLeast(0f)
                         if (up > dp(12)) { dragging = true; scroller.requestDisallowInterceptTouchEvent(true) }
-                        if (dragging) { v.translationY = -up; v.alpha = (1f - up / dp(220)).coerceAtLeast(0.2f) }
+                        if (dragging) { v.translationY = -up; card.alpha = (1f - up / dp(260)).coerceAtLeast(0.3f) }
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
-                        v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
-                        if (dragging && -v.translationY > dp(80)) {
+                        if (dragging && -v.translationY > dp(70)) {
                             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            v.animate().translationY(-H.toFloat()).alpha(0f).setDuration(200).withEndAction {
-                                row.removeView(v); onRemoveRecent?.invoke(a); list.remove(pair)
-                                if (row.childCount == 0) { title.text = "No Recent Apps"; land?.postDelayed({ if (popupKind == "switcher") closePopup() }, 250) }
+                            v.animate().translationY(-H.toFloat()).alpha(0f).setDuration(220).setInterpolator(spring).withEndAction {
+                                columns.remove(v); row.removeView(v); onRemoveRecent?.invoke(a); list.remove(pair)
+                                if (row.childCount == 0) land?.postDelayed({ if (popupKind == "switcher") closePopup() }, 200)
+                                else scroller.post { deck() }
                             }.start()
                         } else if (dragging) {
-                            v.animate().translationY(0f).alpha(1f).setDuration(220).setInterpolator(spring).start()
+                            v.animate().translationY(0f).setDuration(260).setInterpolator(spring).start(); card.animate().alpha(1f).setDuration(200).start()
                         } else if (e.actionMasked == MotionEvent.ACTION_UP) {
                             v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                            closePopup(true); onLaunch?.invoke(a, v)
+                            // The card grows to fill the page, then the app opens (iOS-style).
+                            card.animate().scaleX(1.12f).scaleY(1.12f).setDuration(160).setInterpolator(spring).start()
+                            land?.postDelayed({ closePopup(true); onLaunch?.invoke(a, card) }, 140)
                         }
                     }
                 }
                 true
             }
-            row.addView(card, LinearLayout.LayoutParams(cardW, cardH).apply { if (i > 0) marginStart = dp(16) })
-            if (anim()) {
-                card.alpha = 0f; card.translationY = dp(40).toFloat(); card.scaleX = 0.9f; card.scaleY = 0.9f
-                card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(60L + i * 40L)
-                    .setDuration((340 * Motion.scale).toLong()).setInterpolator(spring).start()
+            columns += col
+            row.addView(col, LinearLayout.LayoutParams(cardW, headerH + cardH).apply { if (i > 0) marginStart = gap })
+        }
+        scroller.setOnScrollChangeListener { _, _, _, _, _ -> deck() }
+        box.addView(scroller, FrameLayout.LayoutParams(MATCH_PARENT, headerH + cardH + dp(20), Gravity.CENTER_VERTICAL))
+        showPopup("switcher", box, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT), dim = true)
+        (box.parent as? View)?.setBackgroundColor(0x99000000.toInt())
+        box.scaleX = 1f; box.scaleY = 1f; box.animate().cancel()
+        blurBehind(true)
+        // Start on the newest app, then the deck slides up into place.
+        scroller.post {
+            scroller.scrollTo(row.width, 0); deck()
+            if (anim()) for ((i, c) in columns.withIndex().reversed()) {
+                val back = columns.size - 1 - i
+                c.translationY = dp(60).toFloat(); val a0 = c.alpha; c.alpha = 0f
+                c.animate().translationY(0f).alpha(a0).setStartDelay(back * 45L)
+                    .setDuration((380 * Motion.scale).toLong()).setInterpolator(spring).start()
             }
         }
-        box.addView(scroller, LinearLayout.LayoutParams(MATCH_PARENT, cardH + dp(40)).apply { topMargin = dp(6) })
-        box.addView(TextView(act).apply {
-            text = if (list.isEmpty()) "Apps you open will show here" else "Tap to open  ·  Swipe a card up to close it"
-            textSize = 12f; setTextColor(0x80FFFFFF.toInt()); gravity = Gravity.CENTER
-        })
-        showPopup("switcher", box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.CENTER_VERTICAL), dim = true)
-        blurBehind(true)
     }
 
     /** Search, sideways: a field, matching apps, a web search, and an on-page keyboard (no rotating). */
@@ -1188,6 +1285,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         setBars(false)
         onChrome?.invoke(false)
         land?.removeCallbacks(tick); land?.postDelayed(tick, 1000)
+        land?.removeCallbacks(navWatch); land?.postDelayed(navWatch, 600)
         l.alpha = 0f
         l.animate().alpha(1f).setDuration((260 * Motion.scale).toLong()).start()
         // Rotate into place, like the iPhone turning its Home Screen.
@@ -1218,7 +1316,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     override fun onHidden() {
         slideshow = null
-        land?.removeCallbacks(tick); popup = null; popupKind = ""; islandPill = null; batteryRing = null; appleStatus = null; dockView = null; searchBtn = null; slots.clear(); editing = false; doneBar = null; wiggles.forEach { it.cancel() }; wiggles.clear()
+        land?.removeCallbacks(tick); land?.removeCallbacks(navWatch); popup = null; popupKind = ""; islandPill = null; batteryRing = null; appleStatus = null; dockView = null; searchBtn = null; slots.clear(); editing = false; doneBar = null; wiggles.forEach { it.cancel() }; wiggles.clear()
         folderLayer = null; pageLayer = null
         onChrome?.invoke(true)
         for ((v, vis) in hiddenUnder) v.visibility = vis
@@ -1237,7 +1335,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
                 c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 // Keep the navigation bar so the phone's gestures (Recents, Home, Back) work in one swipe;
                 // hiding it made the first swipe only bring the bar back.
-                if (hideNav?.invoke() == true) c.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                if (hideNav?.invoke() == true || ownsRecents()) c.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                 else { c.hide(WindowInsets.Type.statusBars()); c.show(WindowInsets.Type.navigationBars()) }
             }
         }

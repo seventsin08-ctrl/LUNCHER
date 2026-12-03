@@ -775,6 +775,10 @@ class Settings(ctx: Context) {
     var duoHideNav: Boolean
         get() = p.getBoolean("s_duo_hidenav", false)
         set(v) = put("s_duo_hidenav", v)
+    /** Duo page: swiping up opens the Duo App Switcher, and the phone's own Recents is kept from opening. */
+    var duoOwnRecents: Boolean
+        get() = p.getBoolean("s_duo_ownrecents", true)
+        set(v) = put("s_duo_ownrecents", v)
     /** Duo page: a sideways App Switcher (button above Search). */
     var duoSwitcher: Boolean
         get() = p.getBoolean("s_duo_switcher", true)

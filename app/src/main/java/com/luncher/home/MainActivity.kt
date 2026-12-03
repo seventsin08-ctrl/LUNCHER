@@ -935,6 +935,8 @@ class MainActivity : Activity() {
         (::landscape.isInitialized && landscape.isShowing)
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // iPhone Duo: a swipe up from the bottom edge opens the Duo App Switcher (not the phone's Recents).
+        if (::landscape.isInitialized && landscape.isShowing) landscape.noteTouch(ev)
         // Gilbert's eyes follow your finger on the Home Screen.
         if (settings.gilbertEmotions && ::island.isInitialized && (ev.actionMasked == MotionEvent.ACTION_DOWN ||
                 (ev.actionMasked == MotionEvent.ACTION_MOVE && ev.eventTime - lastGazeAt > 120))) {
@@ -7272,6 +7274,7 @@ class MainActivity : Activity() {
             lockAllowed = { settings.duoLockButton }
             switcherOn = { settings.duoSwitcher }
             hideNav = { settings.duoHideNav }
+            ownRecents = { settings.duoOwnRecents }
             recents = { switcherEntries().map { it.app to it.lastUsed } }
             onRemoveRecent = { a -> dismissFromSwitcher(a) }
             locked = { settings.duoLockButton && settings.duoLock }

@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        212 to listOf("🗂 On iPhone Duo, swipe up from the bottom to open the Duo App Switcher — the phone's own Recents no longer opens over Duo",
+            "✨ New iPhone-style App Switcher: big rounded cards in a sliding deck (newest on the right, older ones tuck underneath), the app's icon and name above each card, flick up to close, tap to open",
+            "⚙️ Settings → iPhone Duo → Duo Switcher Only (turn off to use the phone's Recents again)"),
         211 to listOf("🛠 Fixed: on the iPhone Duo page the phone's Recents (swipe up and hold), Home and Back gestures work again in one swipe — the navigation bar is no longer hidden there",
             "⚙️ Want it fully full-screen? Settings → iPhone Duo → Hide Navigation Bar (gestures then need two swipes)"),
         210 to listOf("🗂 iPhone Duo has its own sideways App Switcher: tap the stacked-cards button above Search. Your recent apps show as cards turned with the page — tap to open, swipe a card up to close it",
