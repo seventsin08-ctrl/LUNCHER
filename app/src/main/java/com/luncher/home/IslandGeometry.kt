@@ -77,6 +77,7 @@ object IslandGeometry {
     fun idleSizeDp(s: Settings): Pair<Int, Int> = when {
         s.islandFace -> s.gilbertSize to s.gilbertSize
         s.islandStyle == "lens" -> PILL_H_DP to PILL_H_DP
+        s.islandStyle == "air" -> AIR_W to AIR_H
         else -> PILL_W_DP to PILL_H_DP
     }
 

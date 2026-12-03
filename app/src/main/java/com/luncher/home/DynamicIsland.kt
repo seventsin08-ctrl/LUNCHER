@@ -109,6 +109,9 @@ class IslandProgressView(ctx: android.content.Context) : View(ctx) {
  * - Tap to expand it into a large card with controls.
  * - Swipe down on it to open your assistant; long-press for volume controls.
  */
+const val AIR_W = 58
+const val AIR_H = 42
+
 class DynamicIsland(
     private val act: Activity,
     private val root: FrameLayout,
@@ -145,6 +148,17 @@ class DynamicIsland(
         cameraDistance = 9000f * act.resources.displayMetrics.density
         visibility = View.GONE
     }
+    /** Air Glass: the glass orb drawn under the island's content, following its live shape. */
+    private val airDrawable = AirGlassDrawable()
+    private val airGlass = object : View(act) {
+        override fun onDraw(c: android.graphics.Canvas) {
+            val w = if (visW > 0) minOf(visW, width) else width
+            val h = if (visH > 0) minOf(visH, height) else height
+            val l = (width - w) / 2
+            airDrawable.setBounds(l, 0, l + w, h)
+            airDrawable.draw(c)
+        }
+    }.apply { visibility = View.GONE }
     private val compact = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -400,6 +414,7 @@ class DynamicIsland(
         compact.addView(bars, LinearLayout.LayoutParams(dp(22), dp(16)).apply { marginStart = dp(6) })
         compact.addView(trailing, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(6) })
         compact.addView(accessorySlot, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) })
+        pill.addView(airGlass, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         pill.addView(compact, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP))
         pill.addView(expandedView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         pill.addView(toolsRow, FrameLayout.LayoutParams(MATCH_PARENT, dp(36), Gravity.TOP))
@@ -587,16 +602,23 @@ class DynamicIsland(
                 // iPhone Air glass: a dark glass orb that lightens toward the bottom. Opened panels
                 // stay dark glass so text and controls stay easy to read.
                 "air" -> if (expanded) { setColor(Color.argb(248, 14, 14, 18)); setStroke(maxOf(1, dp(1)), Color.argb(90, 255, 255, 255)) }
-                    else { orientation = GradientDrawable.Orientation.TOP_BOTTOM
-                        colors = intArrayOf(Color.BLACK, Color.BLACK, 0xFF0B0B0F.toInt(), 0xFF4A4A52.toInt(), 0xFFB9B9C2.toInt()) }
+                    else setColor(Color.BLACK)
                 else -> setColor(Color.BLACK)
             }
         }
         sheen.lens = style == "lens" && !expanded
-        val wasAir = sheen.air
-        sheen.air = style == "air" && !expanded
-        // The rainbow light glides across once whenever the island settles back.
-        if (sheen.air && (!wasAir || !shimmering)) shimmer()
+        // Air Glass orb: shown on the resting island, faded out while a panel is open (dark glass there).
+        val airOn = style == "air" && !expanded && !toolsMode
+        val wasAir = airGlass.visibility == View.VISIBLE && airGlass.alpha > 0.5f
+        if (airOn) {
+            if (airGlass.visibility != View.VISIBLE) { airGlass.alpha = 0f; airGlass.visibility = View.VISIBLE }
+            airGlass.animate().alpha(1f).setDuration((220 * Motion.scale).toLong()).start()
+            // The rainbow light glides across once whenever the island settles back.
+            if (!wasAir && !shimmering) shimmer()
+        } else if (airGlass.visibility == View.VISIBLE) {
+            airGlass.animate().alpha(0f).setDuration((140 * Motion.scale).toLong())
+                .withEndAction { if (!(style == "air" && !expanded && !toolsMode)) airGlass.visibility = View.GONE }.start()
+        }
         pill.foreground = sheen
         sheen.invalidateSelf()
         if (!expanded && !dragging && !toolsMode) {
@@ -864,12 +886,12 @@ class DynamicIsland(
     private var searching = false
     private var shimmering = false
     private fun shimmer() {
-        if (Motion.scale <= 0f) { sheen.phase = 0.5f; return }
+        if (Motion.scale <= 0f) { airDrawable.phase = 0.5f; return }
         shimmering = true
         android.animation.ValueAnimator.ofFloat(0f, 1f, 0.5f).apply {
             duration = (1100 * Motion.scale).toLong().coerceAtLeast(1)
             interpolator = android.view.animation.DecelerateInterpolator(1.6f)
-            addUpdateListener { sheen.phase = it.animatedValue as Float; sheen.invalidateSelf(); pill.invalidate() }
+            addUpdateListener { airDrawable.phase = it.animatedValue as Float; airGlass.invalidate() }
             addListener(object : android.animation.AnimatorListenerAdapter() {
                 override fun onAnimationEnd(a: android.animation.Animator) { shimmering = false }
             })
@@ -881,12 +903,14 @@ class DynamicIsland(
         toolsOn && toolsOpen -> dp(16) + toolCount * dp(34)
         faceOn -> dp(faceSize)           // a round island with Gilbert
         style == "lens" -> dp(36)        // the small round glass lens around the camera (tap it for the tools)
+        style == "air" && !toolsOn -> dp(AIR_W)   // the iPhone Air glass orb
         toolsOn -> camera?.let { maxOf(dp(46), it.width() + dp(22)) } ?: dp(48)   // tucked around the front camera
         else -> dp(118)
     }
     private fun idleH() = when {
         faceOn && !(toolsOn && toolsOpen) -> dp(faceSize)
         style == "lens" -> dp(36)   // round lens closed, and the same height for the open tools row
+        style == "air" && !toolsOn -> dp(AIR_H)
         toolsOn && !toolsOpen -> camera?.let { maxOf(dp(32), it.height() + dp(14)) } ?: dp(36)
         else -> dp(36)
     }
@@ -1664,8 +1688,8 @@ class DynamicIsland(
         growTo(maxOf(startW, w), maxOf(startH, h))
         pill.invalidateOutline()
         val done = { if (widthSpring?.isRunning != true && heightSpring?.isRunning != true) finishSize(lastW, lastH) }
-        widthSpring = springInt(startW, w) { v -> visW = v; pill.invalidateOutline() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
-        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
+        widthSpring = springInt(startW, w) { v -> visW = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
+        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
     }
 
     /** Current animated shape size (0 = the view's own size). */
@@ -1683,6 +1707,7 @@ class DynamicIsland(
         visW = 0; visH = 0
         growTo(w, h)
         pill.invalidateOutline()
+        airGlass.invalidate()
     }
 
     /** The small (compact) contents keep the target size, centred, so they never sit in a too-big box. */
