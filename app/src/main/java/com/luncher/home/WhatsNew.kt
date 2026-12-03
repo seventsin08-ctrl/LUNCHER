@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        216 to listOf("🍎 New app icon: an apple with two bites",
+            "🎤 Fixed island lyrics: songs like \"Lifetime (Reimagined)\" now find the timed lyrics (also under the plain song name, closest in length), so the island and the player follow the song instead of freezing on \"[Intro]\"",
+            "ℹ️ If a song truly has no timed lyrics, it now says \"Lyrics not synced for this song\" instead of showing a stuck line"),
         215 to listOf("🛠 Fixed: turning the phone sideways crashed Apple Launcher in 214 (the phone then stopped using it as the Home app and the Home Screen showed empty). The Sideways Clock now opens properly, and tilting can never crash the launcher"),
         214 to listOf("🕰 iPhone Duo is gone — turning the phone sideways now shows the Sideways Clock: a big clock on one half and an Apple-style Timer on the other",
             "⏱ Timer like the Clock app: pick the length, Start, an orange ring counts down with the time it ends, Pause / Resume / Cancel (the phone's Clock app rings it)",

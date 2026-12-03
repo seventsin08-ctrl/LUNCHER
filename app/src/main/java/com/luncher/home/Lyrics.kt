@@ -38,8 +38,10 @@ object Lyrics {
         // "Katy Perry • Recommended for you" → "Katy Perry"
         val cleanArtist = artist.split(" • ", " · ", ",", " feat", " ft.", " & ").first().trim()
         val cleanTitle = title.replace(Regex("\\s*[(\\[].*?(remaster|live|version|edit|mix).*?[)\\]]", RegexOption.IGNORE_CASE), "").trim()
+        // "Lifetime (Reimagined)" → also try "Lifetime": many versions only have timed lyrics under the plain name.
+        val baseTitle = title.replace(Regex("\\s*[(\\[].*?[)\\]]"), "").replace(Regex("\\s+-\\s+.*$"), "").trim()
         exec.execute {
-            val song = runCatching { get(cleanTitle, cleanArtist, durationMs) ?: search(cleanTitle, cleanArtist) }.getOrNull()
+            val song = runCatching { best(listOf(cleanTitle, baseTitle).distinct().filter { it.isNotBlank() }, cleanArtist, durationMs) }.getOrNull()
             main.post { cache[k] = song; pending.remove(k); done(song) }
         }
     }
@@ -61,11 +63,39 @@ object Lyrics {
         return parse(org.json.JSONObject(body))
     }
 
-    private fun search(title: String, artist: String): Song? {
+    /**
+     * Timed lyrics win: try the exact match, then search each title spelling and take the timed version whose
+     * length is closest to the song. Only if no timed lyrics exist anywhere fall back to plain text.
+     */
+    private fun best(titles: List<String>, artist: String, durationMs: Long): Song? {
+        var plainOnly: Song? = null
+        for (t in titles) {
+            val exact = runCatching { get(t, artist, durationMs) }.getOrNull()
+            if (exact != null && exact.synced.isNotEmpty()) return exact
+            if (plainOnly == null) plainOnly = exact
+            val found = runCatching { search(t, artist, durationMs) }.getOrNull()
+            if (found != null && found.synced.isNotEmpty()) return found
+            if (plainOnly == null) plainOnly = found
+        }
+        return plainOnly
+    }
+
+    private fun search(title: String, artist: String, durationMs: Long = 0): Song? {
         val body = http("https://lrclib.net/api/search?track_name=${enc(title)}&artist_name=${enc(artist)}") ?: return null
         val arr = org.json.JSONArray(body)
-        for (i in 0 until arr.length()) parse(arr.getJSONObject(i))?.let { return it }
-        return null
+        val all = (0 until arr.length()).map { arr.getJSONObject(it) }
+        val secs = durationMs / 1000.0
+        // Timed results first, closest in length to what's playing.
+        val ordered = all.sortedWith(compareBy<org.json.JSONObject>(
+            { if (it.optString("syncedLyrics", "").let { s -> s.isBlank() || s == "null" }) 1 else 0 },
+            { if (secs > 0) kotlin.math.abs(it.optDouble("duration", 0.0) - secs) else 0.0 }))
+        var plainOnly: Song? = null
+        for (o in ordered) {
+            val song = parse(o) ?: continue
+            if (song.synced.isNotEmpty()) return song
+            if (plainOnly == null) plainOnly = song
+        }
+        return plainOnly
     }
 
     private fun parse(o: org.json.JSONObject): Song? {
@@ -77,7 +107,8 @@ object Lyrics {
             val ms = (m.groupValues[1].toLong() * 60_000 + (m.groupValues[2].toDouble() * 1000).toLong())
             synced += Line(ms, m.groupValues[3])
         }
-        val plain = plainText?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() } ?: emptyList()
+        // Section tags like "[Intro]" / "[Chorus]" aren't sung lines.
+        val plain = plainText?.lines()?.map { it.trim() }?.filter { it.isNotEmpty() && !Regex("^\\[.*]$").matches(it) } ?: emptyList()
         if (synced.isEmpty() && plain.isEmpty()) return null
         return Song(synced, plain)
     }
@@ -135,7 +166,8 @@ class LyricsView(ctx: android.content.Context, private val big: Boolean = false)
     /** Show the lines around [posMs]. */
     fun show(song: Lyrics.Song, posMs: Long) {
         if (song.synced.isEmpty()) {
-            if (lastIdx != -1) { lastIdx = -1; prev.text = ""; cur.text = song.plain.firstOrNull() ?: ""; next.text = song.plain.getOrNull(1) ?: "" }
+            // No timing for this song: say so instead of freezing on the first line for the whole song.
+            if (lastIdx != -1) { lastIdx = -1; prev.text = ""; cur.text = "♪  Lyrics not synced for this song"; next.text = "" }
             return
         }
         val t = posMs + Lyrics.LEAD_MS   // a little ahead, so you can read what's coming

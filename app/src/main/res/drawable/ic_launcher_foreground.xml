@@ -1,15 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Apple Launcher icon: an apple with TWO bites out of its right side, and a leaf. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp"
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+    <group android:pivotX="54" android:pivotY="53" android:scaleX="1.18" android:scaleY="1.18">
+    <!-- Body: two scalloped bites (A arcs) cut into the right edge. -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M40,36h8a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-8a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z" />
+        android:pathData="M54,42 C58,39.5 62,39 65.5,39 C69.5,39 72.5,41 74.7,45 A8,8 0 0,0 74.7,57 A8,8 0 0,0 74.7,69 C73,74 69,80 64,80 C60,80 58,78 54,78 C50,78 48,80 44,80 C37,80 32,68 32,58 C32,47 38,40 45,40 C49,40 51,42 54,42 Z" />
+    <!-- Leaf -->
     <path android:fillColor="#FFFFFF"
-        android:pathData="M60,36h8a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-8a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#FFFFFF"
-        android:pathData="M40,56h8a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-8a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z" />
-    <path android:fillColor="#99FFFFFF"
-        android:pathData="M60,56h8a4,4 0,0 1,4 4v8a4,4 0,0 1,-4 4h-8a4,4 0,0 1,-4 -4v-8a4,4 0,0 1,4 -4z" />
+        android:pathData="M54,37 C54,31 58,27 64,26 C64,32 60,36 54,37 Z" />
+    </group>
 </vector>
