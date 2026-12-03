@@ -744,6 +744,10 @@ class MainActivity : Activity() {
         if (::sideHud.isInitialized) runCatching { sideHud.rest() }
         mainHandler.removeCallbacks(overlayKeeper)
         if (::island.isInitialized) detachOverlayIsland()
+        // Hidden by triple-tap while you were in an app: back on the Home Screen it returns.
+        // (Hidden right here on the Home Screen: it returns the next time you come back.)
+        if (islandHiddenUntil != 0L && !hiddenOnHome) showIslandAgain()
+        hiddenOnHome = false
         refreshOngoing()
         root.postDelayed({ askOverAppsPermission() }, 1200)
         if (::headsetPopup.isInitialized) headsetPopup.hostResumed = true
@@ -1233,8 +1237,35 @@ class MainActivity : Activity() {
     private var overlayLp: android.view.WindowManager.LayoutParams? = null
 
     /** When you leave the Home Screen, a copy of the island floats over the app you open. */
+    /** Hidden by three quick taps: no island and no touch area until you're back on the Home Screen (or 30 min). */
+    private var islandHiddenUntil = 0L
+    private fun islandHiddenNow() = System.currentTimeMillis() < islandHiddenUntil
+    private val unhideIsland = Runnable { showIslandAgain() }
+
+    private var hiddenOnHome = false
+    private fun hideIslandForNow() {
+        hiddenOnHome = isActive
+        islandHiddenUntil = System.currentTimeMillis() + 30 * 60_000L
+        mainHandler.post {
+            runCatching { detachOverlayIsland() }
+            if (::island.isInitialized && isActive) island.enabled = false
+            android.widget.Toast.makeText(this, "Island hidden — it comes back on the Home Screen", android.widget.Toast.LENGTH_SHORT).show()
+            mainHandler.removeCallbacks(unhideIsland)
+            mainHandler.postDelayed(unhideIsland, 30 * 60_000L)
+        }
+    }
+
+    private fun showIslandAgain() {
+        if (islandHiddenUntil == 0L) return
+        islandHiddenUntil = 0L
+        mainHandler.removeCallbacks(unhideIsland)
+        if (::island.isInitialized) island.enabled = settings.island
+        if (!isActive && !isFinishing) runCatching { attachOverlayIsland() }
+    }
+
     private fun attachOverlayIsland() {
         if (overlayIsland != null || !::island.isInitialized) return
+        if (islandHiddenNow()) return
         if (!settings.island || !settings.islandOverApps) return
         val svc = LuncherAccessibility.instance
         val type = when {
@@ -1266,6 +1297,7 @@ class MainActivity : Activity() {
         ov.onBeatsToggle = { on -> settings.islandBeats = on; island.beatsOn = on }
         // Over other apps too, tapping Gilbert opens his HUD console (00 NOW has the inbox button).
         ov.onFaceTap = { gilbertTap() }
+        ov.onTripleTap = if (settings.islandTripleHide) ({ hideIslandForNow() }) else null
         ov.camera = island.camera
         applyToolsStyle(ov)
         ov.allow = island.allow

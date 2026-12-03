@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        204 to listOf("👆 Tap the Dynamic Island three times fast to hide it completely, touch area too, so it's never in the way of a search bar (Pinterest…). It comes back on the Home Screen or after 30 minutes. Switch: Settings › Dynamic Island › Triple-tap to Hide",
+            "🏝 No more squashed/compressed look: the island keeps its proper shape every time it changes size (lyrics, songs, pop-ups)"),
         203 to listOf("🏝 Smoother Dynamic Island (120 Hz feel): it no longer slows down and then rushes — a new size keeps the current speed instead of restarting, the springs are quicker with no slow tail, and the corners morph with the size",
             "🎵 The music player opens once at its final size when lyrics are known (it used to open, then grow again), and its contents no longer re-wrap on every frame"),
         202 to listOf("🔍 Sideways Search: the dock, the Search button and the battery/time stay clear and tappable on top; only the rest fades",

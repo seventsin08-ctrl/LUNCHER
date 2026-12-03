@@ -746,6 +746,10 @@ class Settings(ctx: Context) {
     fun setDuoSlot(slot: String, v: String) { p.edit().putString("s_duo_$slot", v).apply() }
 
     /** iPhone Duo extras (each can be switched off in Settings). */
+    /** Three quick taps on the island hide it (and its touch area) until you go Home. */
+    var islandTripleHide: Boolean
+        get() = p.getBoolean("s_isl_triple", true)
+        set(v) = put("s_isl_triple", v)
     var duoIsland: Boolean
         get() = p.getBoolean("s_duo_island", true)
         set(v) = put("s_duo_island", v)

@@ -458,11 +458,24 @@ class DynamicIsland(
         })
         pill.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.pivotX = v.width / 2f; v.pivotY = 0f }
         pill.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_DOWN) { downRawX = e.rawX; downRawY = e.rawY }
+            if (e.actionMasked == MotionEvent.ACTION_DOWN) {
+                downRawX = e.rawX; downRawY = e.rawY
+                // Three quick taps: hide the island completely (and its touch area) so it's out of the way.
+                val now = android.os.SystemClock.uptimeMillis()
+                tapTimes.add(now); while (tapTimes.size > 3) tapTimes.removeAt(0)
+                val hide = onTripleTap
+                if (hide != null && tapTimes.size == 3 && now - tapTimes[0] < 650) {
+                    tapTimes.clear(); buzz(); collapse(false); hide(); return@setOnTouchListener true
+                }
+            }
             if (windowDragging) windowDrag(e) else if (dragging) drag(e) else detector.onTouchEvent(e)
             true
         }
     }
+
+    /** Called on three quick taps (hide the island out of the way). Null = off. */
+    var onTripleTap: (() -> Unit)? = null
+    private val tapTimes = ArrayList<Long>()
 
     /** True if a screen point lands on the island (so the home swipe-down ignores it). */
     fun hit(rawX: Float, rawY: Float): Boolean {
@@ -1589,7 +1602,9 @@ class DynamicIsland(
     /** Spring the pill's size like the island morphing. */
     private var targetW = 0
     private var targetH = 0
-    private fun animateSize(w: Int, h: Int, radius: Float, squash: Boolean = true) {
+    // No squash anywhere any more: on every size change (lyrics, song changes) it read as the island
+    // being compressed. It now just resizes cleanly, keeping its proper shape.
+    private fun animateSize(w: Int, h: Int, radius: Float, squash: Boolean = false) {
         targetW = w; targetH = h
         pill.post { positionSide() }
         val lp = pill.layoutParams as FrameLayout.LayoutParams

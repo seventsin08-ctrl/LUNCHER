@@ -734,6 +734,10 @@ class SettingsActivity : Activity() {
             "your adjustment is kept as a distance from the camera. Turn off to place it anywhere", s.islandOnCamera) {
             s.islandOnCamera = it; rebuild(); previewChanged()
         }
+        toggle(isl, "Triple-tap to Hide", "Tap the island three times fast to hide it completely, touch area too, so it's " +
+            "never in the way of a search bar (Pinterest…). It comes back when you go to the Home Screen, or after 30 minutes", s.islandTripleHide) {
+            s.islandTripleHide = it
+        }
         toggle(isl, "Lock Position", "Keep the island exactly where it is: holding it no longer moves it, on the Home Screen " +
             "or over other apps (holding it opens the volume instead). The arrows and sliders below still adjust it", s.islandLocked) {
             s.islandLocked = it; islandMock?.invalidate()
