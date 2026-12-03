@@ -205,6 +205,8 @@ class MainActivity : Activity() {
 
     // Motion & modes
     private var menuLayer: FrameLayout? = null
+    /** Runs after the menu closes and its chosen action has started (used to reopen a folder). */
+    private var menuOnClose: (() -> Unit)? = null
     private var currentBlur = 0f
     private var blurAnimator: ValueAnimator? = null
     private var entrancePending = true
@@ -5164,8 +5166,14 @@ class MainActivity : Activity() {
         private var apps: List<AppInfo>,
         private val selected: Set<String> = emptySet(),
         private val onTap: (AppInfo, View) -> Unit,
-        private val onHold: ((AppInfo, View) -> Unit)? = null
+        private val onHold: ((AppInfo, View) -> Unit)? = null,
+        private val editing: Boolean = false,
+        private val onRemove: ((AppInfo) -> Unit)? = null
     ) : RecyclerView.Adapter<FolderGridAdapter.Holder>() {
+        fun move(from: Int, to: Int) {
+            apps = apps.toMutableList().also { it.add(to, it.removeAt(from)) }
+            notifyItemMoved(from, to)
+        }
         inner class Holder(val tile: LinearLayout, val icon: ImageView, val badge: TextView,
                            val label: TextView) : RecyclerView.ViewHolder(tile)
 
@@ -5215,7 +5223,30 @@ class MainActivity : Activity() {
             holder.label.text = app.label
             // Use the same selected style as the home screen, including original colors.
             holder.icon.setImageBitmap(app.icon)
-            holder.badge.visibility = if (app.key in selected) View.VISIBLE else View.GONE
+            holder.badge.visibility = if (app.key in selected || editing) View.VISIBLE else View.GONE
+            (holder.tile.tag as? android.animation.Animator)?.cancel(); holder.tile.tag = null
+            holder.tile.rotation = 0f
+            if (editing) {
+                // Wiggle like iOS edit mode; the − badge takes the app out of the folder.
+                holder.badge.text = "−"
+                holder.badge.background = Glass.circle(0xE0505056.toInt())
+                holder.badge.contentDescription = "Remove ${app.label} from folder"
+                holder.badge.setOnClickListener { onRemove?.invoke(app) }
+                if (anim > 0f) {
+                    val w = android.animation.ObjectAnimator.ofFloat(holder.tile, View.ROTATION, -1.6f, 1.6f).apply {
+                        duration = 130L + (position % 3) * 12L
+                        repeatMode = android.animation.ValueAnimator.REVERSE
+                        repeatCount = android.animation.ValueAnimator.INFINITE
+                        startDelay = (position * 37L) % 120L
+                        start()
+                    }
+                    holder.tile.tag = w
+                }
+            } else {
+                holder.badge.text = "✓"
+                holder.badge.background = Glass.circle(0xFF0A84FF.toInt())
+                holder.badge.setOnClickListener(null); holder.badge.isClickable = false
+            }
             holder.tile.contentDescription = if (app.key in selected) "${app.label}, added" else app.label
             holder.tile.setOnClickListener { onTap(app, holder.icon) }
             holder.tile.setOnLongClickListener {
@@ -5313,18 +5344,24 @@ class MainActivity : Activity() {
         isFocusable = true
     }
 
-    private fun openFolder(app: AppInfo, from: View? = null) {
+    private fun openFolder(app: AppInfo, from: View? = null, editing: Boolean = false, instant: Boolean = false) {
         val id = folderId(app) ?: return
         val group = folders().firstOrNull { it.id == id } ?: return
         val byKey = allApps.associateBy { it.key }
-        val members = group.keys.mapNotNull { byKey[it] }
+        val members = group.keys.mapNotNull { byKey[it] }.toMutableList()
         val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             background = Glass.folder(this@MainActivity, 30f)
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
         val header = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        val title = TextView(this).apply {
+        // Edit mode: the name is typed right in the folder, like iOS.
+        val title = (if (editing) EditText(this).apply {
+            setSingleLine(); imeOptions = EditorInfo.IME_ACTION_DONE
+            background = Glass.pill(0x553F3F46, dp(12).toFloat())
+            setPadding(dp(12), dp(4), dp(12), dp(4))
+            hint = "Folder name"; setHintTextColor(0xFFB8B8BE.toInt())
+        } else TextView(this)).apply {
             text = group.name
             textSize = 20f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -5333,9 +5370,15 @@ class MainActivity : Activity() {
             ellipsize = TextUtils.TruncateAt.END
         }
         header.addView(title, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        val more = folderHeaderButton("⋯", "Folder options")
+        val more = if (editing) TextView(this).apply {
+            text = "Done"; textSize = 16f; gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            setTextColor(0xFF70B7FF.toInt()); contentDescription = "Done editing folder"
+            isClickable = true
+        } else folderHeaderButton("⋯", "Folder options")
         val add = folderHeaderButton("+", "Add apps to folder")
-        header.addView(more, LinearLayout.LayoutParams(dp(38), dp(38)).apply { marginEnd = dp(8) })
+        header.addView(more, LinearLayout.LayoutParams(if (editing) WRAP_CONTENT else dp(38), dp(38)).apply {
+            marginEnd = dp(8); marginStart = dp(8) })
         header.addView(add, LinearLayout.LayoutParams(dp(38), dp(38)))
         panel.addView(header, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         // Adaptive size: small folders open compact, big ones open wide and tall.
@@ -5356,7 +5399,7 @@ class MainActivity : Activity() {
         })
         activeFolderDialog = dialog
         haptic(root, HapticFeedbackConstants.CONTEXT_CLICK)
-        if (anim > 0f) {
+        if (anim > 0f && !instant) {
             panel.alpha = 0f
             // Smoother Folders (feature 8): grow out of the folder icon, and later shrink back into it.
             val src = from?.takeIf { settings.ios("folders") && it.isAttachedToWindow }
@@ -5375,7 +5418,48 @@ class MainActivity : Activity() {
                 Motion.alphaTo(panel, 1f, Motion.SNAPPY)
             }
         }
-        grid.adapter = FolderGridAdapter(members, onTap = { member, _ ->
+        fun saveName() {
+            if (!editing) return
+            val name = title.text.toString().trim().take(40).ifEmpty { "Folder" }
+            if (name != group.name) saveFolders(folders().map { if (it.id == id) it.copy(name = name) else it })
+        }
+        lateinit var adapter: FolderGridAdapter
+        if (editing) {
+            adapter = FolderGridAdapter(members, onTap = { _, _ -> }, editing = true, onRemove = { member ->
+                removeFolderMember(app, member.key)
+                val still = folders().firstOrNull { it.id == id }
+                if (still == null) dialog.dismiss()
+                else { members.removeAll { it.key == member.key }; adapter.replaceApps(members.toList()) }
+            })
+            grid.adapter = adapter
+            // Hold and drag to reorder the apps inside the folder.
+            androidx.recyclerview.widget.ItemTouchHelper(object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+                androidx.recyclerview.widget.ItemTouchHelper.UP or androidx.recyclerview.widget.ItemTouchHelper.DOWN or
+                    androidx.recyclerview.widget.ItemTouchHelper.LEFT or androidx.recyclerview.widget.ItemTouchHelper.RIGHT, 0) {
+                override fun onMove(rv: RecyclerView, a: RecyclerView.ViewHolder, b: RecyclerView.ViewHolder): Boolean {
+                    val from = a.bindingAdapterPosition; val to = b.bindingAdapterPosition
+                    if (from < 0 || to < 0) return false
+                    members.add(to, members.removeAt(from))
+                    adapter.move(from, to)
+                    haptic(rv, HapticFeedbackConstants.CLOCK_TICK)
+                    return true
+                }
+                override fun onSwiped(vh: RecyclerView.ViewHolder, dir: Int) {}
+                override fun onSelectedChanged(vh: RecyclerView.ViewHolder?, state: Int) {
+                    super.onSelectedChanged(vh, state)
+                    vh?.itemView?.animate()?.scaleX(1.15f)?.scaleY(1.15f)?.setDuration(dur(150))?.start()
+                }
+                override fun clearView(rv: RecyclerView, vh: RecyclerView.ViewHolder) {
+                    super.clearView(rv, vh)
+                    vh.itemView.animate().scaleX(1f).scaleY(1f).setDuration(dur(150)).start()
+                    val keys = members.map { it.key }
+                    saveFolders(folders().map { if (it.id == id) it.copy(keys = keys + it.keys.filter { k -> k !in keys }) else it })
+                }
+            }).attachToRecyclerView(grid)
+            more.setOnClickListener { saveName(); dialog.dismiss() }
+            (title as EditText).setOnEditorActionListener { _, _, _ -> saveName()
+                (getSystemService(INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager).hideSoftInputFromWindow(title.windowToken, 0); true }
+        } else grid.adapter = FolderGridAdapter(members, onTap = { member, _ ->
             dialog.dismiss()
             launch(member, null)
         }, onHold = { member, source ->
@@ -5385,7 +5469,11 @@ class MainActivity : Activity() {
                 // Let go without moving: open the app's own menu, like any Home Screen app.
                 if (!wasEditing && editMode) exitEditMode()
                 source.alpha = 1f
-                showAppMenu(member, source, quickActions = true, folder = app)
+                val shot = runCatching {
+                    val loc = IntArray(2); panel.getLocationOnScreen(loc)
+                    panel.drawToBitmap() to loc
+                }.getOrNull()
+                showFolderMemberMenu(member, app, source, shot)
             }
             enterEditMode(refresh = false)
             startDrag(member, false, source, dialog.lastRawX, dialog.lastRawY, id)
@@ -5397,6 +5485,7 @@ class MainActivity : Activity() {
             dialog.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_DIM_BEHIND)
         })
         dialog.setOnDismissListener {
+            if (editing) { saveName(); rebuild() }
             if (activeFolderDialog === dialog) activeFolderDialog = null
             if (dialog.draggingMember) {
                 dialog.draggingMember = false
@@ -5404,11 +5493,15 @@ class MainActivity : Activity() {
             }
         }
         add.setOnClickListener {
+            saveName()
             dialog.dismiss()
             showFolderAppPicker(id)
         }
-        more.setOnClickListener { anchor ->
+        if (!editing) more.setOnClickListener { anchor ->
             PopupMenu(this, anchor).apply {
+                menu.add("Edit folder").setOnMenuItemClickListener {
+                    dialog.dismiss(); openFolder(app, editing = true, instant = true); true
+                }
                 menu.add("Rename folder").setOnMenuItemClickListener {
                     dialog.dismiss(); renameFolder(app); true
                 }
@@ -5936,15 +6029,25 @@ class MainActivity : Activity() {
     /** Round button in the row at the top of an app's long-press menu. */
     private class MenuQuickAction(val title: String, val icon: Int, val destructive: Boolean = false, val action: () -> Unit)
 
-    private fun showContextMenu(anchor: View?, items: List<MenuItem>, lift: Boolean = true, quick: List<MenuQuickAction> = emptyList()) {
+    private fun showContextMenu(anchor: View?, items: List<MenuItem>, lift: Boolean = true, quick: List<MenuQuickAction> = emptyList(),
+                                backdrop: Pair<Bitmap, IntArray>? = null, onClose: (() -> Unit)? = null) {
         if (menuLayer != null) dismissMenu(immediate = true)
         haptic(anchor ?: root)
 
         val layer = FrameLayout(this).apply {
-            setBackgroundColor(Color.argb(70, 0, 0, 0))
+            setBackgroundColor(Color.argb(if (backdrop != null) 150 else 70, 0, 0, 0))
             alpha = 0f
             isClickable = true
             setOnClickListener { dismissMenu() }
+        }
+        menuOnClose = onClose
+        // An open folder stays visible behind the menu, so the two read as one screen.
+        if (backdrop != null) runCatching {
+            val rootLoc = IntArray(2); root.getLocationOnScreen(rootLoc)
+            layer.addView(ImageView(this).apply { setImageBitmap(backdrop.first) },
+                FrameLayout.LayoutParams(backdrop.first.width, backdrop.first.height).apply {
+                    leftMargin = backdrop.second[0] - rootLoc[0]; topMargin = backdrop.second[1] - rootLoc[1]
+                })
         }
 
         var anchorX = root.width / 2
@@ -6080,6 +6183,10 @@ class MainActivity : Activity() {
     private fun dismissMenu(immediate: Boolean = false) {
         val layer = menuLayer ?: return
         menuLayer = null
+        menuOnClose?.let { cb ->
+            menuOnClose = null
+            mainHandler.postDelayed({ cb() }, dur(140).coerceAtLeast(1) + 30)
+        }
         val fast = immediate || anim == 0f
         animateBlur(0f, if (fast) 1 else dur(220))
         contentAnimate().scaleX(1f).scaleY(1f).setDuration(if (fast) 1 else dur(260)).setInterpolator(EASE).start()
@@ -6371,10 +6478,13 @@ class MainActivity : Activity() {
     }
 
     /** Menu for an app inside a folder: same quick actions, and Remove takes it out of the folder. */
-    private fun showFolderMemberMenu(app: AppInfo, folder: AppInfo, anchor: View) {
+    private fun showFolderMemberMenu(app: AppInfo, folder: AppInfo, anchor: View, backdrop: Pair<Bitmap, IntArray>? = null) {
+        // After the menu closes the folder comes back (in edit mode after Edit), unless you left for an app.
+        var reopen = true
+        var editAfter = false
         val items = mutableListOf<MenuItem>()
-        if (settings.ios("quickglass")) items += appShortcuts(app)
-        items += MenuItem("Open") { launch(app, null) }
+        if (settings.ios("quickglass")) items += appShortcuts(app).map { m -> MenuItem(m.title, m.destructive) { reopen = false; m.action() } }
+        items += MenuItem("Open") { reopen = false; launch(app, null) }
         items += MenuItem("Remove from Folder") { removeFolderMember(folder, app.key) }
         if (settings.ios("applock")) {
             val locked = app.key in settings.lockedApps
@@ -6384,6 +6494,7 @@ class MainActivity : Activity() {
             }
         }
         val quick = mutableListOf(MenuQuickAction("App Info", R.drawable.ic_qa_info) {
+            reopen = false
             runCatching {
                 startActivity(Intent(SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
                     .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -6391,14 +6502,17 @@ class MainActivity : Activity() {
             Unit
         })
         if (isUninstallable(app.packageName)) quick += MenuQuickAction("Uninstall", R.drawable.ic_qa_trash, destructive = true) {
+            reopen = false
             runCatching {
                 startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
             }.onFailure { toast("Android couldn't open the uninstall screen") }
             Unit
         }
         quick += MenuQuickAction("Remove", R.drawable.ic_qa_remove) { removeFolderMember(folder, app.key) }
-        quick += MenuQuickAction("Edit", R.drawable.ic_qa_edit) { enterEditMode() }
-        showContextMenu(anchor, items, quick = quick)
+        quick += MenuQuickAction("Edit", R.drawable.ic_qa_edit) { editAfter = true }
+        showContextMenu(anchor, items, quick = quick, backdrop = backdrop, onClose = {
+            if (reopen && !isFinishing) openFolder(folder, editing = editAfter, instant = true)
+        })
     }
 
     /** System apps can't be uninstalled by the user (only their updates), so hide the button for them. */

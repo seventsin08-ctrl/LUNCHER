@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        223 to listOf("📁 The app menu now opens on top of the folder, and the folder stays open after",
+            "✏️ Edit inside a folder: tap Edit (or ⋯ › Edit folder) — apps wiggle, drag to reorder, tap − to remove, rename it, then Done"),
         222 to listOf("📁 Apps inside folders: hold one and let go to get App Info, Uninstall, Remove from Folder, Edit and its shortcuts. Hold and move to drag it out"),
         221 to listOf("🫧 Smooth Drop: a dropped app glides from your finger into its new spot and settles — Settings › Animations"),
         220 to listOf("⌨️ Adjust the Search keyboard: Key Height, Position (how high it sits) and Width — Settings › Search · Focus · Extras"),
