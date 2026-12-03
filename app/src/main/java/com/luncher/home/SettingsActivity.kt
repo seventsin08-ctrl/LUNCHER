@@ -167,7 +167,7 @@ class SettingsActivity : Activity() {
             toggle(duo, "iPhone Status Bar", "Signal, data, Wi-Fi, volume and battery like iPhone", s.duoAppleBar) { s.duoAppleBar = it }
             toggle(duo, "Stay in Duo Button", "Tap the battery on the Duo page to keep it sideways", s.duoLockButton) { s.duoLockButton = it; if (!it) s.duoLock = false }
             toggle(duo, "Sideways App Switcher", "A Recent Apps button above Search on the Duo page", s.duoSwitcher) { s.duoSwitcher = it }
-            toggle(duo, "Duo Switcher Only", "Swipe up opens the Duo App Switcher, not the phone's Recents", s.duoOwnRecents) { s.duoOwnRecents = it }
+            toggle(duo, "Duo Switcher Only", "Swipe up opens Duo's switcher; the phone's Recents is closed (needs Gesture helper)", s.duoOwnRecents) { s.duoOwnRecents = it }
             toggle(duo, "Hide Navigation Bar", "Full screen; Recents and Home then need two swipes", s.duoHideNav) { s.duoHideNav = it }
             toggle(duo, "Duo Animations", "Page, keyboard and dock animate in", s.duoAnimations) { s.duoAnimations = it }
             button(duo, "Reset Duo widgets", 0xFF0A84FF.toInt()) {

@@ -713,6 +713,12 @@ class MainActivity : Activity() {
     }
 
     override fun onResume() {
+        DuoGuard.armed = false
+        // Came back because the phone's Recents was closed over Duo: show the Duo App Switcher instead.
+        if (DuoGuard.bounced) {
+            DuoGuard.bounced = false
+            root.postDelayed({ if (::landscape.isInitialized && landscape.isShowing) landscape.openSwitcher() }, 180)
+        }
         super.onResume()
         classicCleanup()
         // Back home: clear any leftover Gilbert console task out of recent apps.
@@ -768,6 +774,8 @@ class MainActivity : Activity() {
     }
 
     override fun onPause() {
+        DuoGuard.armed = ::landscape.isInitialized && landscape.isShowing && settings.duoSwitcher && settings.duoOwnRecents
+        DuoGuard.pausedAt = System.currentTimeMillis()
         // Opened an app from the landscape page: the side bars may show over other apps again.
         if (::landscape.isInitialized && landscape.isShowing) landscapeChrome(true)
         Tilt.pause()

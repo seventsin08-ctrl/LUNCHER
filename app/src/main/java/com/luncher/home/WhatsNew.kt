@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        213 to listOf("🚫 On iPhone Duo the phone's own Recents screen is now closed the moment it appears, and the Duo App Switcher opens instead (needs the Gesture helper — Apple Launcher's Accessibility switch — turned on)"),
         212 to listOf("🗂 On iPhone Duo, swipe up from the bottom to open the Duo App Switcher — the phone's own Recents no longer opens over Duo",
             "✨ New iPhone-style App Switcher: big rounded cards in a sliding deck (newest on the right, older ones tuck underneath), the app's icon and name above each card, flick up to close, tap to open",
             "⚙️ Settings → iPhone Duo → Duo Switcher Only (turn off to use the phone's Recents again)"),
