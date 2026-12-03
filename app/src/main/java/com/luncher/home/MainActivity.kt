@@ -914,7 +914,8 @@ class MainActivity : Activity() {
             ::todayView.isInitialized && todayView.isShowing -> todayView.hide()
             ::standBy.isInitialized && standBy.isShowing -> { tilt.dismissed = true; standBy.hide() }
             ::lockCover.isInitialized && lockCover.isShowing -> lockCover.hide()
-            ::landscape.isInitialized && landscape.isShowing -> if (!landscape.back()) { tilt.dismissed = true; landscape.hide() }
+            // "Stay in Duo" on: Back / the edge swipe / Home only close what's open on the Duo page, never Duo itself.
+            ::landscape.isInitialized && landscape.isShowing -> if (!landscape.back() && !(settings.duoLockButton && settings.duoLock)) { tilt.dismissed = true; landscape.hide() }
             searchOverlay.visibility == View.VISIBLE -> closeSearch()
             editMode -> exitEditMode()
             pager.currentItem != homePageIndex() -> pager.currentItem = homePageIndex()

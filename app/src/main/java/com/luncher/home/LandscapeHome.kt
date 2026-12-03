@@ -670,7 +670,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             box.addView(chip(if (isLocked) "🔒 Staying in Duo" else "🔓 Stay in Duo", isLocked) {
                 onLock?.invoke(!isLocked)
                 appleStatus?.locked = !isLocked; appleStatus?.invalidate()
-                android.widget.Toast.makeText(act, if (!isLocked) "Duo stays on — press Back to leave" else "Duo follows the phone again", android.widget.Toast.LENGTH_SHORT).show()
+                android.widget.Toast.makeText(act, if (!isLocked) "Duo stays on — tap the battery and unlock to leave" else "Duo follows the phone again", android.widget.Toast.LENGTH_SHORT).show()
                 openControls(false)
             }, LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply { topMargin = dp(8) })
         }
