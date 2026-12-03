@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        202 to listOf("🔍 Sideways Search: the dock, the Search button and the battery/time stay clear and tappable on top; only the rest fades",
+            "⚙️ iPhone Duo has its own switches at the top of Settings: Duo on/off, Island on the Duo page, Volume buttons open Controls, Edit Duo widgets, Reset Duo widgets",
+            "🧘 Simple Mode now shows just the normal Home Screen with the Dynamic Island: iPhone Duo, Sidebar, Side Island, Gilbert and pop-ups are off"),
         201 to listOf("📱 iPhone Duo: the middle fold is just a soft shadow now (no drawn line)",
             "✏️ iPhone Duo widgets are editable: long-press any widget, tap ⇄ and pick Photos, Clock, Month, Weather, Calendar, Steps, Music or Batteries; Reset and Done; Arrange apps… opens the Home Screen editor",
             "🔍 Sideways Search: the page behind fades and blurs right back, the keys are solid, and it always sits above the island",

@@ -88,6 +88,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         status.addView(BatteryRing(act).also { batteryRing = it; it.set(battery?.invoke() ?: 0, charging?.invoke() == true) },
             LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(3) })
         page.addView(status, at(W - g.side - dp(44), dp(4), dp(44), dp(52)))
+        edge.clear(); edge += status
 
         // ---- The hinge: just a soft shadow down the middle (no drawn line), like the fold of iPhone Duo.
         page.addView(View(act).apply {
@@ -153,8 +154,9 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             for (a in fit) dockCol.addView(icon(a, false, size = 46), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, dp(5), 0, dp(5)) })
             val dockH = (fit.size * dp(56) + dp(16)).coerceAtMost(room)
             page.addView(dockCol, at(g.dockLeft, g.top + dp(28) + (room - dockH) / 2, g.dockW, dockH))
+            edge += dockCol
         }
-        page.addView(TextView(act).apply {
+        page.addView(TextView(act).also { edge += it }.apply {
             text = "⌕"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = Glass.panel(act, 22f)
             setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openSearch() }
@@ -170,6 +172,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openIsland() }
         }
         islandPill = pill; lastSig = null
+        if (islandOn?.invoke() == false) pill.visibility = View.GONE
         page.addView(pill, FrameLayout.LayoutParams(WRAP_CONTENT, dp(30), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(2) })
         renderIsland()
 
@@ -183,6 +186,11 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     /** Every app, for the Duo search. */
     var searchApps: (() -> List<AppInfo>)? = null
     private var islandPill: LinearLayout? = null
+    /** Switches from Settings: the island on this page, and long-press editing. */
+    var islandOn: (() -> Boolean)? = null
+    var editable: (() -> Boolean)? = null
+    /** The right edge (dock, Search, battery/time) stays sharp and on top even while Search is open. */
+    private val edge = ArrayList<View>()
     private var batteryRing: BatteryRing? = null
     private var popup: View? = null
     private var popupKind = ""
@@ -372,7 +380,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     private var doneBar: View? = null
     private fun startEdit() {
-        if (editing) return
+        if (editing || editable?.invoke() == false) return
         editing = true
         land?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         for ((name, h) in slots) { fill(h, name); wiggle(h, true) }
@@ -472,7 +480,9 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         val page = land as? FrameLayout ?: return
         if (Build.VERSION.SDK_INT < 31) return
         val fx = if (on) android.graphics.RenderEffect.createBlurEffect(dp(14).toFloat(), dp(14).toFloat(), android.graphics.Shader.TileMode.CLAMP) else null
-        for (i in 0 until page.childCount) { val c = page.getChildAt(i); if (c !== popup) c.setRenderEffect(fx) }
+        for (i in 0 until page.childCount) { val c = page.getChildAt(i); if (c !== popup && c !in edge) c.setRenderEffect(fx) }
+        // Lift the dock, Search and the battery ring above the fade so they stay clear and tappable.
+        for (v in edge) v.translationZ = if (on) dp(16).toFloat() else 0f
     }
 
     private fun closePopup(immediate: Boolean = false) {

@@ -686,6 +686,11 @@ class MainActivity : Activity() {
                     "Tap for Music, Timer & more", "Tap music for its player", "", false, 0xFF0A84FF.toInt()), 5000)
             }, 2500)
         }
+        // 202: Simple Mode keeps the Dynamic Island now (Duo and Sidebar go off instead).
+        if (!prefs.getBoolean("mig_202_simple", false)) {
+            settings.migrateSimple202()
+            prefs.edit().putBoolean("mig_202_simple", true).apply()
+        }
         // 194: you want it locked in place: Lock Position back on (Settings › Dynamic Island to change).
         if (!prefs.getBoolean("mig_194_lock", false)) {
             settings.islandLocked = true
@@ -1492,7 +1497,7 @@ class MainActivity : Activity() {
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
         // iPhone Duo page: the volume buttons show its own Controls (turned with the page).
         if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
-            ::landscape.isInitialized && landscape.volumeKey(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)) return true
+            settings.duoVolumeKeys && ::landscape.isInitialized && landscape.volumeKey(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)) return true
         if (settings.sideHud && settings.sideShowVolume && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
             stepVolume(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
             return true
@@ -7221,7 +7226,9 @@ class MainActivity : Activity() {
             battery = { batteryLevel }
             charging = { batteryCharging }
             photos = { photoCache.values.toList() }
-            live = { if (::island.isInitialized) island.liveList() else emptyList() }
+            live = { if (::island.isInitialized && settings.island && settings.duoIsland) island.liveList() else emptyList() }
+            islandOn = { settings.island && settings.duoIsland }
+            editable = { settings.duoEditable }
             searchApps = { allApps }
             onEditHome = { hide(immediate = true); tilt.dismissed = true; enterEditMode() }
         }

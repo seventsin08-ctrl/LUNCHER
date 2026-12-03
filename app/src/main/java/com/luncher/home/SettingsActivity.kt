@@ -150,11 +150,26 @@ class SettingsActivity : Activity() {
         // One switch for everything extra; the look of the Home Screen stays.
         val simple = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
         toggle(simple, "Simple Mode", if (s.simpleMode)
-            "On — Gilbert, Dynamic Island, Sidebar, Side Island and pop-ups are off. Your look, icons, widgets and theme stay. " +
+            "On — just the normal Home Screen and the Dynamic Island. iPhone Duo, Sidebar, Side Island, Gilbert and pop-ups are off. " +
                 "Turn off to bring everything back as it was"
-            else "Turn off Gilbert, the Dynamic Island, Sidebar, Side Island and pop-ups in one go. Your look, icons, widgets and theme stay",
+            else "Only the normal Home Screen and the Dynamic Island: turns off iPhone Duo, the Sidebar, Side Island, Gilbert and pop-ups in one go",
             s.simpleMode) { s.simpleMode = it; SoundFX.play(this, if (it) "close" else "open"); rebuild() }
         list.addView(simple, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        // iPhone Duo: every part has its own switch.
+        val duo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+        toggle(duo, "iPhone Duo", if (s.simpleMode) "Off while Simple Mode is on" else
+            "Turn the phone sideways on the Home Screen for the iPhone Duo layout (needs Auto-rotate on)", s.ios("landscape")) {
+            s.setIos("landscape", it); rebuild() }
+        if (s.ios("landscape")) {
+            toggle(duo, "Island on the Duo page", "Music, timers and charging live at the top; tap for the player", s.duoIsland) { s.duoIsland = it }
+            toggle(duo, "Volume buttons open Controls", "Volume, mute, Ring / Vibrate / Silent and flashlight while sideways", s.duoVolumeKeys) { s.duoVolumeKeys = it }
+            toggle(duo, "Edit Duo widgets", "Long-press a Duo widget to change it", s.duoEditable) { s.duoEditable = it }
+            button(duo, "Reset Duo widgets", 0xFF0A84FF.toInt()) {
+                listOf("big", "mini", "w1", "w2").forEach { k -> s.setDuoSlot(k, mapOf("big" to "photos", "mini" to "auto", "w1" to "weather", "w2" to "calendar")[k]!!) }
+                android.widget.Toast.makeText(this, "Duo widgets reset", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
+        list.addView(duo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
         val adj = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
         button(adj, "Adjust the Features…", 0xFF0A84FF.toInt()) { rootFrame?.let { FeatureLayoutEditor.show(this, it, s) { rebuild() } } }
         info(adj, "Drag the Dynamic Island, Sidebar and Side Island on a live phone preview.")
