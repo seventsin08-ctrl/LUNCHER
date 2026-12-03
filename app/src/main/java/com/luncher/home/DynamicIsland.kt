@@ -56,6 +56,9 @@ class IslandActivity(
     val demo: Boolean = false
 )
 
+/** A function for the island's side bubble: what it shows (at a given size in px) and what a tap does. */
+class SideMode(val id: String, val label: String, val content: (Context, Int) -> View, val onTap: () -> Unit)
+
 /** A round button in the island's pull-down quick controls. */
 class QuickAction(val iconRes: Int, val label: String, val active: () -> Boolean, val onTap: () -> Unit)
 
@@ -333,62 +336,155 @@ class DynamicIsland(
         }.also { root.addView(it, FrameLayout.LayoutParams(WRAP_CONTENT, dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
     }
 
-    // ---------------------------------------------------------------- 22. Split Island
-    /** iPhone feature: with two live activities, the second shows as a small bubble beside the pill. */
+    // ---------------------------------------------------------------- 22. Split Island + side bubble
+    /**
+     * The round bubble to the right of the island. It is as tall as the island. It shows a second
+     * live activity (a running timer, a call…) or one of your side functions — Timer, Date, Tasks,
+     * Clock, Fitness, Weather, Battery, Stopwatch. Swipe it left / right to change; tap to use it.
+     */
     var splitOn = true
+    /** Side functions supplied by the launcher (empty = only live activities). */
+    var sideModes: List<SideMode> = emptyList()
+        set(v) { field = v; sideKey = null; if (pill.visibility == View.VISIBLE) updateSplit() }
+    /** Which entry is showing (saved by the launcher). */
+    var sideIndex = 0
+    var onSideIndex: ((Int) -> Unit)? = null
+    private var sideKey: String? = null
+    private var sideStamp = 0L
+    private val sideGlass by lazy { AirGlassDrawable(act.resources.displayMetrics.density) }
+    private val sideBlack by lazy { GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK); setStroke(maxOf(1, dp(1)), 0x26FFFFFF) } }
+
     private val splitBubble: FrameLayout by lazy {
         FrameLayout(act).apply {
             visibility = View.GONE
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.BLACK); setStroke(maxOf(1, dp(1)), 0x26FFFFFF) }
             elevation = dp(4).toFloat()
-            addView(ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP
-                outlineProvider = object : ViewOutlineProvider() { override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height) }
-                clipToOutline = true },
-                FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            // Tap: open what's in the bubble (e.g. the timer's Pause / +1 min / Cancel). Hold: swap it into the main island.
-            setOnClickListener { openSplit() }
-            setOnLongClickListener { buzz(); cycle(1); true }
+            outlineProvider = object : ViewOutlineProvider() { override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height) }
+            clipToOutline = true
+            val det = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
+                override fun onDown(e: MotionEvent) = true
+                override fun onSingleTapUp(e: MotionEvent): Boolean { tapSide(); return true }
+                override fun onLongPress(e: MotionEvent) { val l = sideEntries().getOrNull(sideIndex); if (l?.live != null) { buzz(); cycle(1) } }
+                override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
+                    if (e1 == null) return false
+                    val dx = e2.x - e1.x
+                    if (abs(dx) > dp(14) && abs(dx) > abs(e2.y - e1.y)) { stepSide(if (dx > 0) 1 else -1); return true }
+                    return false
+                }
+            })
+            var downX = 0f; var stepped = false
+            setOnTouchListener { v, e ->
+                // Instant press feedback, and a swipe counts as soon as it passes a short distance.
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> { downX = e.rawX; stepped = false; Motion.scaleTo(v, 0.9f, Motion.SNAPPY) }
+                    MotionEvent.ACTION_MOVE -> if (!stepped && abs(e.rawX - downX) > dp(22)) { stepped = true; stepSide(if (e.rawX > downX) 1 else -1) }
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Motion.scaleTo(v, 1f, Motion.BOUNCY)
+                }
+                if (stepped) { if (e.actionMasked == MotionEvent.ACTION_UP) Motion.scaleTo(v, 1f, Motion.BOUNCY); true }
+                else det.onTouchEvent(e)
+            }
         }.also { root.addView(it, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
     }
-    private var splitId: String? = null
-    private fun openSplit() {
+
+    private class SideEntry(val key: String, val live: IslandActivity?, val mode: SideMode?)
+
+    /** Other live activities first (a running timer, a call…), then your side functions. */
+    private fun sideEntries(): List<SideEntry> {
         val list = visibleList()
-        val i = list.indexOfFirst { it.id == splitId }
+        val cur = current()
+        val live = list.filter { it !== cur && it.id != "info" && !it.id.startsWith("side:") }.map { SideEntry("live:" + it.id, it, null) }
+        return live + sideModes.map { SideEntry("mode:" + it.id, null, it) }
+    }
+
+    private fun stepSide(dir: Int) {
+        val n = sideEntries().size
+        if (n <= 1) return
+        sideIndex = ((sideIndex + dir) % n + n) % n
+        onSideIndex?.invoke(sideIndex)
         buzz()
-        if (i < 0) { cycle(1); return }
+        sideKey = null
+        updateSplit(slide = dir)
+    }
+
+    private fun tapSide() {
+        val e = sideEntries().getOrNull(sideIndex) ?: return
+        buzz()
+        if (e.live != null) { openId(e.live.id); return }
+        e.mode?.onTap?.invoke()
+        sideKey = null
+        splitBubble.postDelayed({ updateSplit() }, 250)
+    }
+
+    /** Open one live activity's big panel by id (e.g. the timer). */
+    fun openId(id: String): Boolean {
+        val i = visibleList().indexOfFirst { it.id == id }
+        if (i < 0) return false
+        if (expanded) collapse(false)
         index = i
         refresh()
-        splitBubble.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration((140 * Motion.scale).toLong()).withEndAction { splitBubble.visibility = View.GONE }.start()
+        expand()
+        return true
+    }
+
+    /** Show a one-off panel in the island (Date, Tasks, Fitness…); it goes away when the island closes. */
+    fun showPanel(a: IslandActivity) {
+        if (expanded) collapse(false)
+        activities.keys.filter { it.startsWith("side:") }.forEach { activities.remove(it) }
+        transientIds += a.id
+        hidden.remove(a.id)
+        activities[a.id] = a
+        index = visibleList().indexOfFirst { it.id == a.id }.coerceAtLeast(0)
+        refresh()
         expand()
     }
 
-    private fun updateSplit() {
+    private fun updateSplit(slide: Int = 0) {
         val list = visibleList()
         val heldShown = !overlayMode && heldRow.visibility == View.VISIBLE
-        val show = splitOn && !overlayMode && list.size >= 2 && !expanded && !quickMode && !toolsOpen &&
-            pill.visibility == View.VISIBLE && !heldShown
+        val entries = if (overlayMode) emptyList() else sideEntries()
+        val show = splitOn && !overlayMode && entries.isNotEmpty() && !expanded && !quickMode && !toolsOpen &&
+            pill.visibility == View.VISIBLE && !heldShown && (list.isNotEmpty() || sideModes.isNotEmpty())
         val b = splitBubble
         if (!show) {
             if (b.visibility == View.VISIBLE) b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(160).withEndAction { b.visibility = View.GONE }.start()
             return
         }
-        val other = list[(index.coerceIn(0, list.size - 1) + 1) % list.size]
-        val img = (0 until b.childCount).map { b.getChildAt(it) }.last { it is ImageView } as ImageView
-        // A live ring (the timer's countdown) around the icon, when that activity has one.
-        if (splitId != other.id) {
-            splitId = other.id
-            (0 until b.childCount).map { b.getChildAt(it) }.filter { it !== img }.forEach { b.removeView(it) }
-            other.accessory?.let { acc -> b.addView(acc(act), 0, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER)) }
-            b.contentDescription = "${other.title}. Tap to open, hold to swap"
-        }
-        if (other.icon != null) { img.setImageBitmap(other.icon); img.clearColorFilter() }
-        else { img.setImageResource(other.iconRes); img.setColorFilter(other.iconTint) }
+        sideIndex = sideIndex.coerceIn(0, entries.size - 1)
+        val e = entries[sideIndex]
+        // Same height as the island (it follows the island's size and the size presets).
+        val h = ((if (targetH > 0) targetH else pill.height.takeIf { it > 0 } ?: dp(36)) * pill.scaleY).toInt().coerceAtLeast(dp(28))
         val w = (if (targetW > 0) targetW else pill.width) * pill.scaleX
-        val h = (if (targetH > 0) targetH else pill.height) * pill.scaleY
-        val x = Ios.splitX(pill.translationX, w, dp(36).toFloat(), dp(6).toFloat(), screenW().toFloat(), dp(6).toFloat())
+        val lp = b.layoutParams as FrameLayout.LayoutParams
+        val now = android.os.SystemClock.uptimeMillis()
+        // Rebuild what's inside when the function changes, the size changes, or every 30 s (clock, date, battery).
+        if (sideKey != e.key || lp.width != h || now - sideStamp > 30_000) {
+            sideKey = e.key; sideStamp = now
+            b.removeAllViews()
+            val inner = when {
+                e.live != null -> FrameLayout(act).apply {
+                    e.live.accessory?.let { acc -> addView(acc(act), FrameLayout.LayoutParams((h * 0.82f).toInt(), (h * 0.82f).toInt(), Gravity.CENTER)) }
+                    addView(ImageView(act).apply {
+                        scaleType = ImageView.ScaleType.CENTER_CROP
+                        outlineProvider = object : ViewOutlineProvider() { override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height) }
+                        clipToOutline = true
+                        if (e.live.icon != null) setImageBitmap(e.live.icon) else { setImageResource(e.live.iconRes); setColorFilter(e.live.iconTint) }
+                    }, FrameLayout.LayoutParams((h * 0.52f).toInt(), (h * 0.52f).toInt(), Gravity.CENTER))
+                }
+                else -> e.mode!!.content(act, h)
+            }
+            b.addView(inner, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            b.contentDescription = (e.live?.title ?: e.mode?.label ?: "") + ". Tap to open, swipe to change"
+            if (slide != 0 && Motion.scale > 0f) {
+                inner.translationX = -slide * h * 0.6f; inner.alpha = 0f
+                inner.animate().translationX(0f).alpha(1f).setDuration((240 * Motion.scale).toLong())
+                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+            }
+        }
+        b.background = if (style == "air") sideGlass.apply { base = airDrawable.base; streak = 0.8f } else sideBlack
+        if (lp.width != h || lp.height != h) { lp.width = h; lp.height = h }
+        val x = Ios.splitX(pill.translationX, w, h.toFloat(), dp(6).toFloat(), screenW().toFloat(), dp(6).toFloat())
         if (x == null) { b.visibility = View.GONE; return }
-        (b.layoutParams as FrameLayout.LayoutParams).topMargin = topMargin + ((h - dp(36)) / 2).toInt().coerceAtLeast(0)
-        b.requestLayout()
+        lp.topMargin = topMargin + ((((if (targetH > 0) targetH else pill.height) * pill.scaleY) - h) / 2).toInt().coerceAtLeast(0)
+        b.layoutParams = lp
         if (b.visibility != View.VISIBLE) {
             b.visibility = View.VISIBLE; b.alpha = 0f; b.scaleX = 0.3f; b.scaleY = 0.3f; b.translationX = pill.translationX
             Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY)
@@ -1819,6 +1915,8 @@ class DynamicIsland(
     fun collapse(animate: Boolean = true) {
         if (!expanded) return
         expanded = false
+        // One-off side panels (Date, Tasks…) go away with the open island.
+        activities.keys.filter { it.startsWith("side:") }.forEach { activities.remove(it); transientIds.remove(it) }
         applyLook()
         if (animate) SoundFX.play(act, "close")
         quickMode = false

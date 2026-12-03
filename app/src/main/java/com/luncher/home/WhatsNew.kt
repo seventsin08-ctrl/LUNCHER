@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        231 to listOf(
+            "Side bubble is now as tall as the Dynamic Island and follows its size presets",
+            "Swipe the side bubble left or right: Timer, Date, Tasks, Clock, Fitness, Weather, Battery, Stopwatch",
+            "Tap it to use it — Tasks shows your nearest to-do with a Done button",
+            "Turn it off in Settings › Dynamic Island › Side Bubble Functions"
+        ),
         230 to listOf("🎨 Open music player: a new song's colour melts smoothly from the last one, and the colours are more vibrant (the art's most vivid colour)"),
         229 to listOf("🎵 Air Glass: the rainbow line jumps to the beat of the song that's playing",
             "📌 The island stays put: opening an app or going home no longer swings it in or grows it — it's just there",

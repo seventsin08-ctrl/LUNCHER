@@ -797,6 +797,10 @@ class Settings(ctx: Context) {
     var kbWidth: Int
         get() = p.getInt("s_kb_width", 100)
         set(v) = put("s_kb_width", v)
+    /** The round bubble beside the island: swipe it for Timer, Date, Tasks, Clock, Fitness… */
+    var islandSideFns: Boolean
+        get() = p.getBoolean("s_isl_side_fns", true)
+        set(v) = put("s_isl_side_fns", v)
     /** Dropped apps glide from your finger into their new spot. */
     var smoothDrop: Boolean
         get() = p.getBoolean("s_smooth_drop", true)

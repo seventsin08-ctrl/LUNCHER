@@ -523,6 +523,8 @@ class MainActivity : Activity() {
         // The tools live in the island: hidden around the camera, tap it to open them.
         island.idleTools = if (settings.islandTools) ({ idleTools() }) else null
         island.quickActions = null // only one tools bar (ToolsBar) — none inside the island
+        island.sideIndex = getSharedPreferences("luncher", MODE_PRIVATE).getInt("isl_side_mode", 0)
+        island.onSideIndex = { getSharedPreferences("luncher", MODE_PRIVATE).edit().putInt("isl_side_mode", it).apply() }
         island.allow = { id ->
             settings.islandAllows(when {
                 id == "timerdone" -> "timer"
@@ -1076,6 +1078,145 @@ class MainActivity : Activity() {
             0xFFFF9F0A.toInt(), "Timer", "Tap to start a timer", "Start", false, 0xFFFF9F0A.toInt(),
             custom = { timerIslandPanel(it) })
         else -> null
+    }
+
+    // ---------------------------------------------------------------- Side bubble functions
+    /** What the round bubble beside the island can be. Swipe it to change, tap to use. */
+    private fun sideModes(): List<SideMode> {
+        val orange = 0xFFFF9F0A.toInt(); val green = 0xFF30D158.toInt(); val red = 0xFFFF453A.toInt(); val blue = 0xFF0A84FF.toInt()
+        fun icon(ctx: Context, res: Int, tint: Int, size: Int) = ImageView(ctx).apply {
+            setImageResource(res); setColorFilter(tint); scaleType = ImageView.ScaleType.FIT_CENTER
+            val pad = (size * 0.24f).toInt(); setPadding(pad, pad, pad, pad)
+        }
+        fun ringWith(ctx: Context, size: Int, color: Int, frac: () -> Float, centre: View) = FrameLayout(ctx).apply {
+            addView(ProgressRingView(ctx, color, frac), FrameLayout.LayoutParams((size * 0.8f).toInt(), (size * 0.8f).toInt(), Gravity.CENTER))
+            addView(centre, FrameLayout.LayoutParams((size * 0.5f).toInt(), (size * 0.5f).toInt(), Gravity.CENTER))
+        }
+        fun label(ctx: Context, t: String, color: Int, px: Float) = TextView(ctx).apply {
+            text = t; setTextColor(color); gravity = Gravity.CENTER; includeFontPadding = false
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, px)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = 1
+        }
+        fun glyph(ctx: Context, bmp: android.graphics.Bitmap?) = ImageView(ctx).apply { if (bmp != null) setImageBitmap(bmp) }
+        return listOf(
+            SideMode("timer", "Timer", { ctx, h ->
+                if (TimerState.running || TimerState.paused) ringWith(ctx, h, orange,
+                    { if (TimerState.total > 0) 1f - (if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining).toFloat() / TimerState.total else 0f },
+                    ImageView(ctx).apply { setImageResource(R.drawable.ic_qa_timer); setColorFilter(orange) })
+                else icon(ctx, R.drawable.ic_qa_timer, orange, h)
+            }) {
+                if (TimerState.running || TimerState.paused) { if (!island.openId("timer")) showTimerPopup() }
+                else island.showPanel(IslandActivity("side:timer", null, R.drawable.ic_qa_timer, orange, "Timer", "Pick how long", "",
+                    false, orange, custom = { timerIslandPanel(it) }))
+            },
+            SideMode("date", "Date", { ctx, h ->
+                val cal = java.util.Calendar.getInstance()
+                LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    addView(label(ctx, java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(cal.time).uppercase(), red, h * 0.2f))
+                    addView(label(ctx, "${cal.get(java.util.Calendar.DAY_OF_MONTH)}", Color.WHITE, h * 0.36f))
+                }
+            }) {
+                val cal = java.util.Calendar.getInstance()
+                island.showPanel(IslandActivity("side:date", infoIcon("cal", "📅"), 0, 0,
+                    java.text.SimpleDateFormat("MMM", java.util.Locale.getDefault()).format(cal.time).uppercase(), "Today",
+                    "${cal.get(java.util.Calendar.DAY_OF_MONTH)}", false, red, custom = { InfoViews.monthCard(it, InfoData.eventsToday(this)) }))
+            },
+            SideMode("tasks", "Tasks", { ctx, h ->
+                val left = IosWidgets.loadReminders(ctx).count { !it.second }
+                FrameLayout(ctx).apply {
+                    addView(icon(ctx, R.drawable.ic_qa_tasks, blue, h), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    if (left > 0) addView(label(ctx, if (left > 9) "9+" else "$left", Color.WHITE, h * 0.2f).apply {
+                        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(red) }
+                    }, FrameLayout.LayoutParams((h * 0.34f).toInt(), (h * 0.34f).toInt(), Gravity.TOP or Gravity.END))
+                }
+            }) {
+                val next = IosWidgets.loadReminders(this).firstOrNull { !it.second }?.first
+                island.showPanel(IslandActivity("side:tasks", null, R.drawable.ic_qa_tasks, blue, "Tasks",
+                    next ?: "Nothing to do", "", false, blue, custom = { tasksIslandPanel(it) }))
+            },
+            SideMode("clock", "Clock", { ctx, _ -> SideClockView(ctx) }) {
+                try { startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                catch (_: Exception) { toast("No clock app found") }
+            },
+            SideMode("fitness", "Fitness", { ctx, h ->
+                ringWith(ctx, h, green, { if (InfoData.stepsToday > 0) InfoData.stepsToday / 10000f else 0f },
+                    glyph(ctx, IslandGlyphs.forEmoji("🚶", h)))
+            }) {
+                if (InfoData.stepsToday < 0) toast("Allow Physical activity for the launcher to count steps")
+                else island.showPanel(IslandActivity("side:fitness", infoIcon("steps", "🚶", green), 0, 0, "",
+                    "Steps today", String.format(java.util.Locale.getDefault(), "%,d", InfoData.stepsToday), false, green,
+                    custom = { InfoViews.stepsIsland(it) }))
+            },
+            SideMode("weather", "Weather", { ctx, h ->
+                val w = InfoData.loadWeather(ctx)
+                if (w == null) glyph(ctx, IslandGlyphs.draw("cloud", h)).apply { val pad = (h * 0.24f).toInt(); setPadding(pad, pad, pad, pad) }
+                else LinearLayout(ctx).apply {
+                    orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+                    addView(glyph(ctx, IslandGlyphs.forEmoji(InfoData.condition(w.code).first, h)),
+                        LinearLayout.LayoutParams((h * 0.36f).toInt(), (h * 0.36f).toInt()))
+                    addView(label(ctx, "${w.temp}°", Color.WHITE, h * 0.22f))
+                }
+            }) {
+                val w = InfoData.loadWeather(this)
+                if (w == null) toast("Weather isn't available yet")
+                else {
+                    val (e, cond) = InfoData.condition(w.code)
+                    island.showPanel(IslandActivity("side:weather", infoIcon("w$e", e), 0, 0, "${w.temp}°", cond,
+                        "${w.hi}/${w.lo}", false, 0xFFFF9F68.toInt(), custom = { InfoViews.weatherGauge(it, InfoData.weather) }))
+                }
+            },
+            SideMode("battery", "Battery", { ctx, h ->
+                val c = if (batteryCharging) green else if (batteryLevel <= 20) red else Color.WHITE
+                ringWith(ctx, h, c, { batteryLevel / 100f }, label(ctx, "$batteryLevel", c, h * 0.22f))
+            }) {
+                try { startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                catch (_: Exception) { toast("Battery $batteryLevel%" + if (batteryCharging) " · charging" else "") }
+            },
+            SideMode("stopwatch", "Stopwatch", { ctx, h ->
+                if (StopwatchState.active) label(ctx, StopwatchState.format(StopwatchState.elapsed()).substringBefore('.'),
+                    if (StopwatchState.running) orange else Color.WHITE, h * 0.2f)
+                else icon(ctx, R.drawable.ic_qa_timer, Color.WHITE, h)
+            }) {
+                if (StopwatchState.running) StopwatchState.pause(this) else StopwatchState.start(this)
+                toast(if (StopwatchState.running) "Stopwatch started" else "Stopwatch paused · " + StopwatchState.format(StopwatchState.elapsed()))
+            }
+        )
+    }
+
+    /** Island Tasks panel: the nearest thing to do, tick it off, or see them all. */
+    private fun tasksIslandPanel(ctx: android.app.Activity): View = LinearLayout(ctx).apply {
+        orientation = LinearLayout.VERTICAL
+        setPadding(dp(4), dp(4), dp(4), dp(6))
+        val items = IosWidgets.loadReminders(ctx)
+        val next = items.indexOfFirst { !it.second }
+        val left = items.count { !it.second }
+        addView(TextView(ctx).apply { text = "Up next"; setTextColor(0x99FFFFFF.toInt()); textSize = 13f })
+        addView(TextView(ctx).apply {
+            text = if (next >= 0) items[next].first else "All done"; setTextColor(Color.WHITE); textSize = 20f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); maxLines = 2
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(4) })
+        addView(TextView(ctx).apply {
+            text = if (left > 1) "${left - 1} more after this" else ""; setTextColor(0x99FFFFFF.toInt()); textSize = 13f
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
+        if (next >= 0) row.addView(TextView(ctx).apply {
+            text = "✓ Done"; gravity = Gravity.CENTER; textSize = 15f; setTextColor(0xFF30D158.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = Glass.pill(0x3330D158, dp(20).toFloat()); isClickable = true
+            setOnClickListener {
+                haptic(it, HapticFeedbackConstants.CONFIRM)
+                items[next] = items[next].first to true
+                IosWidgets.saveReminders(ctx, items)
+                island.collapse()
+            }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        row.addView(TextView(ctx).apply {
+            text = "All tasks…"; gravity = Gravity.CENTER; textSize = 15f; setTextColor(Color.WHITE)
+            background = Glass.pill(0x33FFFFFF, dp(20).toFloat()); isClickable = true
+            setOnClickListener { haptic(it); island.collapse(); showTasksPanel() }
+        }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
     /** Island Timer panel: quick minutes, or the full dial. */
@@ -7631,6 +7772,7 @@ class MainActivity : Activity() {
         Glass.shine = settings.ios("shine")
         if (::island.isInitialized) {
             island.splitOn = settings.ios("split")
+            island.sideModes = if (settings.ios("split") && settings.islandSideFns) sideModes() else emptyList()
             island.morphOn = settings.ios("morph")
         }
         if (::controlCenter.isInitialized) {

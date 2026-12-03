@@ -838,6 +838,8 @@ class SettingsActivity : Activity() {
         segment(isl, "Island Size Preset", presets, presets.firstOrNull { it.first == s.islandScale.toString() }?.first ?: "") {
             s.islandScale = it.toInt(); pv?.scale = s.islandScale; previewChanged(replay = true); rebuild()
         }
+        toggle(isl, "Side Bubble Functions", "The round bubble beside the island, as tall as the island. Swipe it left or right " +
+            "for Timer, Date, Tasks, Clock, Fitness, Weather, Battery and Stopwatch; tap to use it", s.islandSideFns) { s.islandSideFns = it }
         slider(isl, "Island Size", 60, 150, s.islandScale.coerceIn(60, 150), { "$it%" },
             live = { pv?.scale = it; s.islandScale = it; previewChanged() }) { s.islandScale = it; pv?.scale = it; previewChanged() }
         segment(isl, "Island Style", listOf("air" to "Air Glass", "lens" to "Lens", "black" to "Black", "glass" to "Glass", "outline" to "Outline", "color" to "Color"),
