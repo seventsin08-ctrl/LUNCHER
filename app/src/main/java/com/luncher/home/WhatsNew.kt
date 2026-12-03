@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        230 to listOf("🎨 Open music player: a new song's colour melts smoothly from the last one, and the colours are more vibrant (the art's most vivid colour)"),
         229 to listOf("🎵 Air Glass: the rainbow line jumps to the beat of the song that's playing",
             "📌 The island stays put: opening an app or going home no longer swings it in or grows it — it's just there",
             "⏱ Timer card in the island (Settings › Dynamic Island › Island Info › Timer, or in All): tap it, pick minutes, done"),

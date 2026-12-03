@@ -158,11 +158,20 @@ class DynamicIsland(
         if (art === airArt && tintAnim?.isRunning != true && airDrawable.base == airTarget) return
         airArt = art
         val target = if (art == null) Color.BLACK else runCatching {
-            // Average colour of the art, deepened so white text and controls stay readable.
-            val px = Bitmap.createScaledBitmap(art, 1, 1, true).getPixel(0, 0)
-            val hsv = FloatArray(3); Color.colorToHSV(px, hsv)
-            hsv[1] = (hsv[1] * 1.15f).coerceAtMost(0.85f); hsv[2] = (hsv[2] * 0.42f).coerceIn(0.06f, 0.34f)
-            Color.HSVToColor(hsv)
+            // The art's most vivid colour (not a muddy average), kept deep enough for white text.
+            val small = Bitmap.createScaledBitmap(art, 12, 12, true)
+            val hsv = FloatArray(3); var best = FloatArray(3); var bestScore = -1f
+            val avg = FloatArray(3); Color.colorToHSV(Bitmap.createScaledBitmap(art, 1, 1, true).getPixel(0, 0), avg)
+            for (y in 0 until 12) for (x in 0 until 12) {
+                Color.colorToHSV(small.getPixel(x, y), hsv)
+                // Colourful and not too dark or washed out wins.
+                val score = hsv[1] * (0.35f + hsv[2]) * (if (hsv[2] < 0.12f) 0.2f else 1f)
+                if (score > bestScore) { bestScore = score; best = hsv.copyOf() }
+            }
+            val pick = if (best[1] < 0.15f) avg else best   // black & white covers stay neutral
+            if (pick[1] >= 0.15f) pick[1] = pick[1].coerceIn(0.55f, 0.9f)
+            pick[2] = (if (pick[1] >= 0.15f) 0.46f else pick[2] * 0.42f).coerceIn(0.06f, 0.46f)
+            Color.HSVToColor(pick)
         }.getOrDefault(Color.BLACK)
         if (target == airTarget) return
         airTarget = target
@@ -170,8 +179,8 @@ class DynamicIsland(
         val from = airDrawable.base
         if (Motion.scale <= 0f) { airDrawable.base = target; airGlass.invalidate(); return }
         tintAnim = android.animation.ValueAnimator.ofObject(android.animation.ArgbEvaluator(), from, target).apply {
-            duration = (520 * Motion.scale).toLong()
-            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            duration = (750 * Motion.scale).toLong()
+            interpolator = android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)
             addUpdateListener { airDrawable.base = it.animatedValue as Int; airGlass.invalidate() }
             start()
         }
@@ -1529,10 +1538,18 @@ class DynamicIsland(
     private fun bindMusic(a: IslandActivity, m: IslandMedia) {
         expandedView.setPadding(dp(22), dp(20), dp(22), dp(14))
         // Spotify / ArchiveTune look: the album art, blurred, glowing behind the player.
-        expandedView.background = blurredArt(a.icon)?.let { b ->
+        val glowArt = blurredArt(a.icon)?.let { b ->
             // Air Glass: a softer art glow so the song-coloured glass and its bright lip show through.
             android.graphics.drawable.BitmapDrawable(act.resources, b).apply { alpha = if (style == "air") 60 else 110 }
         }
+        val old = prevArtBg as? android.graphics.drawable.BitmapDrawable
+            ?: (prevArtBg as? android.graphics.drawable.TransitionDrawable)?.let { it.getDrawable(it.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable }
+        prevArtBg = null
+        // New song while the player is open: the old art glow melts into the new one.
+        expandedView.background = if (glowArt != null && old != null && old.bitmap !== glowArt.bitmap && Motion.scale > 0f)
+            android.graphics.drawable.TransitionDrawable(arrayOf(old, glowArt)).apply {
+                isCrossFadeEnabled = true; startTransition((750 * Motion.scale).toInt()) }
+        else glowArt
         expandedView.clipToOutline = true
         expandedView.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, dp(40).toFloat())
@@ -1688,6 +1705,8 @@ class DynamicIsland(
         animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
     }
 
+    /** The open player's art glow before a rebuild, so a new song's glow can cross-fade in. */
+    private var prevArtBg: android.graphics.drawable.Drawable? = null
     private fun bindExpanded(a: IslandActivity) {
         bindExpandedInner(a)
         // Fit the box to what's inside (a panel swapped in used to keep the previous panel's height).
@@ -1696,6 +1715,7 @@ class DynamicIsland(
 
     private fun bindExpandedInner(a: IslandActivity) {
         expandedView.removeAllViews()
+        prevArtBg = expandedView.background
         expandedView.background = null; expandedView.clipToOutline = false
         a.media?.let { bindMusic(a, it); return }
         a.custom?.let { build ->
