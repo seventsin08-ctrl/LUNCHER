@@ -248,6 +248,8 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     var recents: (() -> List<Pair<AppInfo, Long>>)? = null
     var onRemoveRecent: ((AppInfo) -> Unit)? = null
     var switcherOn: (() -> Boolean)? = null
+    /** Settings: hide the navigation bar too (full screen, but the phone's gestures then need two swipes). */
+    var hideNav: (() -> Boolean)? = null
     var locked: (() -> Boolean)? = null
     var onLock: ((Boolean) -> Unit)? = null
     private fun anim() = animated?.invoke() != false
@@ -1233,7 +1235,10 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             if (show) c.show(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
             else {
                 c.systemBarsBehavior = WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-                c.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                // Keep the navigation bar so the phone's gestures (Recents, Home, Back) work in one swipe;
+                // hiding it made the first swipe only bring the bar back.
+                if (hideNav?.invoke() == true) c.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
+                else { c.hide(WindowInsets.Type.statusBars()); c.show(WindowInsets.Type.navigationBars()) }
             }
         }
     }

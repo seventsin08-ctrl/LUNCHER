@@ -7271,6 +7271,7 @@ class MainActivity : Activity() {
             animated = { settings.duoAnimations }
             lockAllowed = { settings.duoLockButton }
             switcherOn = { settings.duoSwitcher }
+            hideNav = { settings.duoHideNav }
             recents = { switcherEntries().map { it.app to it.lastUsed } }
             onRemoveRecent = { a -> dismissFromSwitcher(a) }
             locked = { settings.duoLockButton && settings.duoLock }

@@ -771,6 +771,10 @@ class Settings(ctx: Context) {
     var duoLock: Boolean
         get() = p.getBoolean("s_duo_lock", false)
         set(v) = put("s_duo_lock", v)
+    /** Duo page: hide the navigation bar too (off = the phone's Recents / Home / Back gestures work in one swipe). */
+    var duoHideNav: Boolean
+        get() = p.getBoolean("s_duo_hidenav", false)
+        set(v) = put("s_duo_hidenav", v)
     /** Duo page: a sideways App Switcher (button above Search). */
     var duoSwitcher: Boolean
         get() = p.getBoolean("s_duo_switcher", true)

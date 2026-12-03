@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        211 to listOf("🛠 Fixed: on the iPhone Duo page the phone's Recents (swipe up and hold), Home and Back gestures work again in one swipe — the navigation bar is no longer hidden there",
+            "⚙️ Want it fully full-screen? Settings → iPhone Duo → Hide Navigation Bar (gestures then need two swipes)"),
         210 to listOf("🗂 iPhone Duo has its own sideways App Switcher: tap the stacked-cards button above Search. Your recent apps show as cards turned with the page — tap to open, swipe a card up to close it",
             "ℹ️ The phone's own Recents screen (swipe up and hold) is drawn by Android and always stays upright — use the Duo button for a sideways one",
             "⚙️ Turn it off in Settings → iPhone Duo → Sideways App Switcher"),
