@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        217 to listOf("⌨️ Search has its own iPhone-style keyboard: dark keys with the letter popping up over your finger, ⇧ shift (double-tap for caps lock), ⌫ that repeats when held, a 123 page with numbers, maths (× ÷ + = %) and symbols, and a blue search key",
+            "✨ The keys rise in row by row when Search opens; 🌐 switches to your phone's own keyboard",
+            "⚙️ Settings › Search · Focus · Extras › Built-in Keyboard"),
         216 to listOf("🍎 New app icon: an apple with two bites",
             "🎤 Fixed island lyrics: songs like \"Lifetime (Reimagined)\" now find the timed lyrics (also under the plain song name, closest in length), so the island and the player follow the song instead of freezing on \"[Intro]\"",
             "ℹ️ If a song truly has no timed lyrics, it now says \"Lyrics not synced for this song\" instead of showing a stuck line"),

@@ -139,6 +139,7 @@ class MainActivity : Activity() {
     private lateinit var defaultBanner: TextView
     private lateinit var searchOverlay: LinearLayout
     private lateinit var searchField: EditText
+    private lateinit var appleKeys: AppleKeyboard
     private lateinit var searchHeader: TextView
     private lateinit var calcRow: TextView
     private lateinit var searchExtras: LinearLayout
@@ -2188,6 +2189,36 @@ class MainActivity : Activity() {
         searchOverlay.addView(webRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             bottomMargin = dp(8)
         })
+        // The launcher's own iPhone-style keyboard (Settings › Search › Built-in Keyboard).
+        appleKeys = AppleKeyboard(this).apply {
+            goLabel = "search"
+            onText = { t ->
+                val e = searchField.text
+                val a = searchField.selectionStart.coerceAtLeast(0); val b = searchField.selectionEnd.coerceAtLeast(0)
+                e.replace(minOf(a, b), maxOf(a, b), t)
+            }
+            onBackspace = {
+                val e = searchField.text
+                val a = searchField.selectionStart; val b = searchField.selectionEnd
+                if (a != b && a >= 0) e.delete(minOf(a, b), maxOf(a, b)) else if (a > 0) e.delete(a - 1, a)
+            }
+            onGo = { searchField.onEditorAction(EditorInfo.IME_ACTION_GO) }
+            onGlobe = {
+                // Switch to the phone's own keyboard for this search.
+                visibility = View.GONE
+                searchField.showSoftInputOnFocus = true
+                searchField.requestFocus()
+                imm().showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT)
+            }
+            visibility = View.GONE
+        }
+        searchOverlay.addView(appleKeys, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
+            marginStart = -dp(16); marginEnd = -dp(16) })
+        // Tapping the field brings the built-in keyboard back.
+        searchField.setOnClickListener {
+            if (settings.builtInKeyboard && appleKeys.visibility != View.VISIBLE && !searchField.showSoftInputOnFocus) {
+                appleKeys.visibility = View.VISIBLE; appleKeys.animateIn() }
+        }
         root.addView(searchOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         searchField.addTextChangedListener(afterTextChanged = { filterSearch(it?.toString().orEmpty()) })
@@ -6020,10 +6051,19 @@ class MainActivity : Activity() {
             searchOverlay.translationY = 0f
         }
         animateBlur(dp(26).toFloat(), dur(320))
+        val own = settings.builtInKeyboard
+        searchField.showSoftInputOnFocus = !own
         searchField.requestFocus()
-        searchField.postDelayed({
-            imm().showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT)
-        }, 150)
+        if (own) {
+            imm().hideSoftInputFromWindow(searchField.windowToken, 0)
+            appleKeys.reset(); appleKeys.visibility = View.VISIBLE
+            if (anim > 0f) appleKeys.animateIn() else { appleKeys.alpha = 1f; appleKeys.translationY = 0f }
+        } else {
+            appleKeys.visibility = View.GONE
+            searchField.postDelayed({
+                imm().showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT)
+            }, 150)
+        }
     }
 
     private fun closeSearch(animate: Boolean = true) {
@@ -6033,6 +6073,8 @@ class MainActivity : Activity() {
         updateGilbertMood()
         imm().hideSoftInputFromWindow(searchField.windowToken, 0)
         searchField.clearFocus()
+        if (::appleKeys.isInitialized && appleKeys.visibility == View.VISIBLE && animate && anim > 0f)
+            appleKeys.animate().translationY(dp(80).toFloat()).alpha(0f).setDuration(dur(200)).setInterpolator(EASE).start()
         val fast = !animate || anim == 0f
         animateBlur(0f, if (fast) 1 else dur(260))
         if (fast) {

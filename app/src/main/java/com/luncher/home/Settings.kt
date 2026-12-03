@@ -783,6 +783,10 @@ class Settings(ctx: Context) {
     var duoSwitcher: Boolean
         get() = p.getBoolean("s_duo_switcher", true)
         set(v) = put("s_duo_switcher", v)
+    /** Search uses the launcher's own iPhone-style keyboard (🌐 switches to the phone's keyboard). */
+    var builtInKeyboard: Boolean
+        get() = p.getBoolean("s_own_keyboard", true)
+        set(v) = put("s_own_keyboard", v)
     /** Sideways Clock slides: up to 3, each a left and right half (see SideClock.KINDS). */
     var sideSlides: List<Pair<String, String>>
         get() = (p.getString("s_side_slides", null) ?: "clock,timer").split(";").mapNotNull { sl ->
