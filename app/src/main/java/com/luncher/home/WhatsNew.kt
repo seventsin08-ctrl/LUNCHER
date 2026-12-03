@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        207 to listOf("🔒 Stay in Duo: tap the battery on the Duo page, then \"Stay in Duo\" — the Duo page stays even when you turn the phone upright, like iPhone's rotation lock. A small lock shows in the status bar; press Back to leave",
+            "⚙️ The button can be turned off in Settings → iPhone Duo"),
         206 to listOf("📶 iPhone Duo now has the real iPhone status bar: the time on the left, and on the right your actual signal bars, 5G / LTE, Wi-Fi, a speaker with your volume, and the iPhone battery pill (number inside, green ⚡ when charging, red when low)",
             "✨ Apple-style animations: the Duo page fades up piece by piece, the dock slides in from the edge, and the sideways keyboard rises key by key",
             "⌨️ Keys pop when tapped, search results fade in, and the dock lifts when Search opens",

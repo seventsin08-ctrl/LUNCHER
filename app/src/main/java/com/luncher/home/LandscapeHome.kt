@@ -88,7 +88,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
                 refresh(this@LandscapeHome.battery?.invoke() ?: 0, this@LandscapeHome.charging?.invoke() == true)
                 setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openControls(false) }
             }
-            appleStatus = st
+            appleStatus = st; st.locked = locked?.invoke() == true
             page.addView(st, at(W - g.side - dp(150), 0, dp(150), g.top))
             edge += st
         } else {
@@ -215,6 +215,10 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     /** Settings: the iPhone status bar on this page, and the Apple-style animations. */
     var appleBar: (() -> Boolean)? = null
     var animated: (() -> Boolean)? = null
+    /** "Stay in Duo": whether the button is allowed, whether it's on, and how to change it. */
+    var lockAllowed: (() -> Boolean)? = null
+    var locked: (() -> Boolean)? = null
+    var onLock: ((Boolean) -> Unit)? = null
     private fun anim() = animated?.invoke() != false
     private val spring = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
     private var popup: View? = null
@@ -225,6 +229,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     private val tick = object : Runnable {
         override fun run() {
             renderIsland(); renderMini(); batteryRing?.set(battery?.invoke() ?: 0, charging?.invoke() == true)
+            appleStatus?.locked = locked?.invoke() == true
             appleStatus?.refresh(battery?.invoke() ?: 0, charging?.invoke() == true)
             land?.postDelayed(this, 1000)
         }
@@ -659,6 +664,16 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             openControls(false)
         }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { if (i < 2) marginEnd = dp(6) })
         box.addView(row2, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        // Stay in Duo: keeps this page even when you turn the phone upright (like iPhone's rotation lock).
+        if (lockAllowed?.invoke() != false) {
+            val isLocked = locked?.invoke() == true
+            box.addView(chip(if (isLocked) "🔒 Staying in Duo" else "🔓 Stay in Duo", isLocked) {
+                onLock?.invoke(!isLocked)
+                appleStatus?.locked = !isLocked; appleStatus?.invalidate()
+                android.widget.Toast.makeText(act, if (!isLocked) "Duo stays on — press Back to leave" else "Duo follows the phone again", android.widget.Toast.LENGTH_SHORT).show()
+                openControls(false)
+            }, LinearLayout.LayoutParams(MATCH_PARENT, dp(34)).apply { topMargin = dp(8) })
+        }
         showPopup(if (auto) "controls-auto" else "controls", box,
             FrameLayout.LayoutParams(w, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(4); marginEnd = dp(70) })
         if (auto) { land?.removeCallbacks(autoClose); land?.postDelayed(autoClose, 2600) }

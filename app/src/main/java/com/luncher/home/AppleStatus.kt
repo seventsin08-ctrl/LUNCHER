@@ -33,6 +33,8 @@ class AppleStatus(ctx: Context) : View(ctx) {
     private var wifi = -1           // 0..3, -1 = not on Wi-Fi
     private var cellData = false
     private var vol = 0f
+    /** "Stay in Duo" is on: a small lock shows, like iPhone's rotation lock. */
+    var locked = false
     /** Shown values ease to their new value (Apple-style smooth changes). */
     private var shownBattery = -1f
     private var shownVol = -1f
@@ -163,6 +165,16 @@ class AppleStatus(ctx: Context) : View(ctx) {
                 cv.drawRoundRect(r, 1f * d, 1f * d, p)
                 x -= bwid + gap
             }
+        }
+        // ---- Rotation-lock style padlock.
+        if (locked) {
+            x -= 6f * d
+            p.style = Paint.Style.STROKE; p.strokeWidth = 1.5f * d; p.color = Color.WHITE
+            r.set(x - 7f * d, cy - 6.5f * d, x - 1f * d, cy + 0.5f * d)
+            cv.drawArc(r, 180f, 180f, false, p)
+            p.style = Paint.Style.FILL
+            r.set(x - 9f * d, cy - 2.5f * d, x + 1f * d, cy + 5.5f * d)
+            cv.drawRoundRect(r, 1.6f * d, 1.6f * d, p)
         }
         if (again) postInvalidateOnAnimation()
     }

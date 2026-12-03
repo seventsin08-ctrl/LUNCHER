@@ -7263,6 +7263,9 @@ class MainActivity : Activity() {
             editable = { settings.duoEditable }
             appleBar = { settings.duoAppleBar }
             animated = { settings.duoAnimations }
+            lockAllowed = { settings.duoLockButton }
+            locked = { settings.duoLockButton && settings.duoLock }
+            onLock = { on -> settings.duoLock = on }
             searchApps = { allApps }
             onEditHome = { hide(immediate = true); tilt.dismissed = true; enterEditMode() }
         }
@@ -7427,7 +7430,11 @@ class MainActivity : Activity() {
         // With the iPhone Duo landscape page on, sideways is always Duo (it shows charging itself).
         when (val t = tilt.feed(deg, System.currentTimeMillis(), batteryCharging, settings.ios("standby") && !settings.ios("landscape"),
             settings.ios("landscape"), autoRotateOn(), free)) {
-            is Ios.Tilt.Hide -> { landscape.hide(); standBy.hide() }
+            is Ios.Tilt.Hide -> {
+                // "Stay in Duo" is on: the Duo page stays even with the phone upright (Back still closes it).
+                if (landscape.isShowing && settings.duoLockButton && settings.duoLock) tilt.showing = "landscape"
+                else { landscape.hide(); standBy.hide() }
+            }
             is Ios.Tilt.Flip -> { landscape.hide(immediate = true); landscape.turn = t.turn; landscape.showLabels = settings.showLabels; landscape.show() }
             is Ios.Tilt.ShowStandby -> { landscape.hide(immediate = true); standBy.turn = t.turn; standBy.show() }
             is Ios.Tilt.ShowLandscape -> { landscape.turn = t.turn; landscape.showLabels = settings.showLabels; landscape.show() }
