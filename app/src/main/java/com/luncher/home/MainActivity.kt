@@ -1,5 +1,6 @@
 package com.luncher.home
 
+import androidx.dynamicanimation.animation.DynamicAnimation
 import android.accessibilityservice.AccessibilityService
 import android.animation.ObjectAnimator
 import android.animation.ValueAnimator
@@ -216,6 +217,8 @@ class MainActivity : Activity() {
     private val jiggles = ArrayList<ObjectAnimator>()
     private var drag: DragState? = null
     private var dragGhost: ImageView? = null
+    /** The icon still gliding into place after a drop (Smooth Drop). */
+    private var landingGhost: View? = null
     private var activeFolderDialog: FolderDialog? = null
     private var widgetDrag: WidgetDragState? = null
     private var activeResizeHandle: Pair<View, View.OnTouchListener>? = null
@@ -4574,6 +4577,7 @@ class MainActivity : Activity() {
                           originFolderId: String? = null) {
         if (drag != null) return
         clearDragGhost()
+        clearLandingGhost()
         temporaryDragPageCount = 0
         previewOrder = currentOrder()
         val size = dp(iconDp)
@@ -4915,7 +4919,10 @@ class MainActivity : Activity() {
         val d = drag ?: return
         carryOnDrop = stackCarry.toList()
         val onNewPage = temporaryDragPageCount > 0 && pager.currentItem == temporaryDragPageCount - 1
+        // Smooth Drop: keep the floating icon so it can glide into its new spot after the re-layout.
+        val glide = if (settings.smoothDrop && anim > 0f) dragGhost?.also { dragGhost = null } else null
         finishDragVisuals(d)
+        if (glide != null) root.post { landGhost(glide, d.app.key) }
         // Droplet splash once the page has re-laid itself out around the dropped app.
         if (settings.droplet && anim > 0f) root.postDelayed({
             Droplet.splash(root, listOf(currentPageFrame(), dockRow), rawX, rawY, null)
@@ -4948,6 +4955,44 @@ class MainActivity : Activity() {
         d.source.alpha = 1f
         clearDragGhost()
         haptic(root, HapticFeedbackConstants.CONTEXT_CLICK)
+    }
+
+    /** Glide the dropped icon from the finger to where the app now sits, then hand over to the real icon. */
+    private fun landGhost(ghost: ImageView, key: String) {
+        clearLandingGhost()
+        landingGhost = ghost
+        val cell = dockRow.findViewWithTag<View>(key) ?: root.findViewWithTag<View>("layout:app:$key")
+        val holder = (cell as? android.view.ViewGroup)?.getChildAt(0) ?: cell
+        if (holder == null || !holder.isAttachedToWindow || holder.width == 0) {
+            // Landed in a folder or off-screen: shrink and fade away.
+            ghost.animate().scaleX(0.5f).scaleY(0.5f).alpha(0f).setDuration(dur(220)).setInterpolator(EASE)
+                .withEndAction { clearLandingGhost(ghost) }.start()
+            return
+        }
+        val loc = IntArray(2)
+        holder.getLocationOnScreen(loc)
+        val off = rootOffset()
+        // Undo any reflow slide still running on the cell so we aim at its final spot.
+        val tx = loc[0] - off[0] - (cell?.translationX ?: 0f) + (holder.width - ghost.width) / 2f
+        val ty = loc[1] - off[1] - (cell?.translationY ?: 0f) + (holder.height - ghost.height) / 2f
+        val scale = holder.width.toFloat() / ghost.width.coerceAtLeast(1)
+        holder.alpha = 0f
+        Motion.spring(ghost, DynamicAnimation.TRANSLATION_X, tx, Motion.FLUID)
+        Motion.spring(ghost, DynamicAnimation.TRANSLATION_Y, ty, Motion.FLUID)
+        Motion.scaleTo(ghost, scale, Motion.FLUID) {
+            holder.alpha = 1f
+            ghost.animate().alpha(0f).setDuration(dur(90)).withEndAction { clearLandingGhost(ghost) }.start()
+        }
+        // Safety net: never leave the ghost or a hidden icon behind.
+        mainHandler.postDelayed({ if (landingGhost === ghost) { holder.alpha = 1f; clearLandingGhost(ghost) } }, 1500)
+    }
+
+    private fun clearLandingGhost(only: View? = null) {
+        val g = landingGhost ?: return
+        if (only != null && only !== g) return
+        Motion.cancel(g); g.animate().cancel()
+        if (::root.isInitialized) root.removeView(g)
+        landingGhost = null
     }
 
     /** Remove the drag image immediately even if an animation or touch is cancelled. */

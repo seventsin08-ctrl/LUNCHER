@@ -677,6 +677,8 @@ class SettingsActivity : Activity() {
             "a ripple across them", s.droplet) { s.droplet = it }
         toggle(anim, "Droplet Rings", "Also draw water circles around your finger (off = only the apps move)", s.dropletRings) {
             s.dropletRings = it; Droplet.rings = it }
+        toggle(anim, "Smooth Drop", "When you let go of an app it glides into its new spot and settles, like iPhone",
+            s.smoothDrop) { s.smoothDrop = it }
 
         // ---------------- Gestures
         val gest = section("GESTURES")

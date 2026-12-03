@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        221 to listOf("🫧 Smooth Drop: a dropped app glides from your finger into its new spot and settles — Settings › Animations"),
         220 to listOf("⌨️ Adjust the Search keyboard: Key Height, Position (how high it sits) and Width — Settings › Search · Focus · Extras"),
         219 to listOf("⌨️ Search keyboard fits the screen now (no more cut-off Q and P), with taller keys, rounded corners, and it sits higher above the gesture bar"),
         218 to listOf("💧 Droplet effect: no more circles around your finger — only the apps move like water when you drag and drop. (Want the rings back? Settings › Animations › Droplet Rings)"),

@@ -797,6 +797,10 @@ class Settings(ctx: Context) {
     var kbWidth: Int
         get() = p.getInt("s_kb_width", 100)
         set(v) = put("s_kb_width", v)
+    /** Dropped apps glide from your finger into their new spot. */
+    var smoothDrop: Boolean
+        get() = p.getBoolean("s_smooth_drop", true)
+        set(v) = put("s_smooth_drop", v)
     /** Droplet: also draw the ring circles (off = only the apps move). */
     var dropletRings: Boolean
         get() = p.getBoolean("s_droplet_rings", false)
