@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        201 to listOf("📱 iPhone Duo: the middle fold is just a soft shadow now (no drawn line)",
+            "✏️ iPhone Duo widgets are editable: long-press any widget, tap ⇄ and pick Photos, Clock, Month, Weather, Calendar, Steps, Music or Batteries; Reset and Done; Arrange apps… opens the Home Screen editor",
+            "🔍 Sideways Search: the page behind fades and blurs right back, the keys are solid, and it always sits above the island",
+            "🔕 The \"Apple Launcher is running\" notice no longer pops up every time you do something (it updates silently)"),
         200 to listOf("📱 iPhone Duo: the Dynamic Island now shows on the Duo page too (music, timers, charging…); tap it for the big player with ⏮ ❚❚ ⏭ and progress",
             "📱 iPhone Duo battery: the time over a round battery ring at the top-right corner, like Duo (⚡ while charging); tap it for Controls",
             "🎚 Controls on the Duo page: media and ring volume sliders, Mute, Flashlight, and Ring / Vibrate / Silent; the volume buttons open it too",

@@ -7223,6 +7223,7 @@ class MainActivity : Activity() {
             photos = { photoCache.values.toList() }
             live = { if (::island.isInitialized) island.liveList() else emptyList() }
             searchApps = { allApps }
+            onEditHome = { hide(immediate = true); tilt.dismissed = true; enterEditMode() }
         }
         stage.onEvict = { id -> if (id == "charging") chargingRing.hide(immediate = true) }
         orientationWatch = object : android.view.OrientationEventListener(this) {

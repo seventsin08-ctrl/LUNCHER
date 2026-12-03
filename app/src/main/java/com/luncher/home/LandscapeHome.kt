@@ -89,14 +89,14 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(3) })
         page.addView(status, at(W - g.side - dp(44), dp(4), dp(44), dp(52)))
 
-        // ---- The hinge: a soft crease down the middle, like the fold of iPhone Duo.
+        // ---- The hinge: just a soft shadow down the middle (no drawn line), like the fold of iPhone Duo.
         page.addView(View(act).apply {
             background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(0x00000000, 0x55000000, 0x33FFFFFF, 0x55000000, 0x00000000))
-        }, at(g.hinge - dp(5), 0, dp(10), H))
+                intArrayOf(0x00000000, 0x1A000000, 0x38000000, 0x1A000000, 0x00000000))
+        }, at(g.hinge - dp(14), 0, dp(28), H))
 
         // ---- Left half: a tall photo card, then the clock, date and battery.
-        page.addView(photoCard(), at(g.side, g.top, g.photoW, g.contentH))
+        page.addView(slot("big", "photos"), at(g.side, g.top, g.photoW, g.contentH))
         val clockCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
         clockCol.addView(android.widget.TextClock(act).apply {
             format12Hour = "EEEE"; format24Hour = "EEEE"; textSize = 15f; setTextColor(0xFFFF453A.toInt())
@@ -113,14 +113,11 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         })
         page.addView(clockCol, at(g.clockLeft, g.top + dp(4), g.clockW, WRAP_CONTENT))
         val cardH = minOf(dp(112), g.contentH / 2)
-        val holder = FrameLayout(act)
-        miniHolder = holder
-        page.addView(holder, at(g.clockLeft, g.top + g.contentH - cardH, g.clockW, cardH))
-        renderMini(force = true)
+        page.addView(slot("mini", "auto"), at(g.clockLeft, g.top + g.contentH - cardH, g.clockW, cardH))
 
         // ---- Right half: two widgets on top.
-        page.addView(weatherWidget(), at(g.rightLeft, g.top, g.widgetW, g.widgetH))
-        page.addView(calendarWidget(), at(g.rightLeft + g.widgetW + dp(12), g.top, g.widgetW, g.widgetH))
+        page.addView(slot("w1", "weather"), at(g.rightLeft, g.top, g.widgetW, g.widgetH))
+        page.addView(slot("w2", "calendar"), at(g.rightLeft + g.widgetW + dp(12), g.top, g.widgetW, g.widgetH))
 
         // ---- ...your apps under them (folders open sideways too), paged.
         val list = apps?.invoke().orEmpty()
@@ -186,12 +183,10 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     /** Every app, for the Duo search. */
     var searchApps: (() -> List<AppInfo>)? = null
     private var islandPill: LinearLayout? = null
-    private var miniHolder: FrameLayout? = null
     private var batteryRing: BatteryRing? = null
     private var popup: View? = null
     private var popupKind = ""
     private var lastSig: String? = null
-    private var miniSig: String? = null
     private var volSeek: android.widget.SeekBar? = null
     private val audio get() = act.getSystemService(android.media.AudioManager::class.java)
     private val tick = object : Runnable {
@@ -238,12 +233,19 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     /** Left-half card under the clock: Duo's red Music widget while something plays, else Steps. */
     private fun renderMini(force: Boolean = false) {
-        val h = miniHolder ?: return
-        val a = live?.invoke()?.firstOrNull { it.media != null }
+        for ((name, h) in slots) {
+            val kind = kindOf(name)
+            if (kind != "auto" && kind != "music" && kind != "steps") continue
+            renderLive(h, kind, force)
+        }
+    }
+
+    private fun renderLive(h: FrameLayout, kind: String, force: Boolean) {
+        val a = if (kind == "steps") null else live?.invoke()?.firstOrNull { it.media != null }
         val m = a?.media
-        val sig = if (a != null) "m|${a.title}|${a.subtitle}|${m?.playing?.invoke()}" else "s|${InfoData.stepsToday}"
-        if (!force && sig == miniSig) return
-        miniSig = sig
+        val sig = if (a != null) "m|${a.title}|${a.subtitle}|${m?.playing?.invoke()}" else "$kind|${InfoData.stepsToday}"
+        if (!force && h.tag == sig) return
+        h.tag = sig
         h.removeAllViews()
         val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)) }
         if (a != null && m != null) {
@@ -265,7 +267,12 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
                 background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.WHITE) }
                 setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); m.onPlayPause(); v.postDelayed({ renderMini(true) }, 300) }
             }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
-            box.setOnClickListener { openIsland() }
+            box.setOnClickListener { if (editing) pickFor(h) else openIsland() }
+        } else if (kind == "music") {
+            box.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFF2405A.toInt(), 0xFFC81E3C.toInt())).apply { cornerRadius = dp(22).toFloat() }
+            box.addView(TextView(act).apply { text = "🎵 Music"; textSize = 12f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+            box.addView(TextView(act).apply { text = "Nothing playing"; textSize = 12f; setTextColor(0xCCFFFFFF.toInt()) },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
         } else {
             box.background = material(22)
             val steps = InfoData.stepsToday
@@ -280,7 +287,165 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             })
         }
         h.addView(box, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        if (editing) badge(h)
+        wireEdit(h)
     }
+
+    // ---------------------------------------------------------------- editable widgets
+    private val settingsStore by lazy { Settings(act) }
+    private val slots = LinkedHashMap<String, FrameLayout>()
+    private val slotDefault = HashMap<String, String>()
+    private var editing = false
+    private fun kindOf(name: String) = settingsStore.duoSlot(name, slotDefault[name] ?: "weather")
+
+    /** What each slot may show. */
+    private fun choices(name: String) = if (name == "big")
+        listOf("photos" to "🖼 Photos", "clock" to "🕰 Clock", "month" to "📅 Month", "weather" to "⛅ Weather", "music" to "🎵 Music")
+    else listOf("auto" to "✨ Music / Steps", "weather" to "⛅ Weather", "calendar" to "📅 Calendar", "steps" to "👟 Steps",
+        "music" to "🎵 Music", "battery" to "🔋 Batteries", "clock" to "🕰 Clock")
+
+    /** A widget spot. Long-press it to edit the Duo page; in edit mode tap it to pick a different widget. */
+    private fun slot(name: String, def: String): FrameLayout {
+        slotDefault[name] = def
+        val h = FrameLayout(act)
+        slots[name] = h
+        fill(h, name)
+        return h
+    }
+
+    private fun fill(h: FrameLayout, name: String) {
+        h.removeAllViews(); h.tag = null
+        val kind = kindOf(name)
+        if (kind == "auto" || kind == "music" || kind == "steps") { renderLive(h, kind, true) }
+        else {
+            val v = when (kind) {
+                "photos" -> photoCard()
+                "clock" -> FrameLayout(act).apply {
+                    background = material(24)
+                    addView(AnalogClockView(act), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(dp(8), dp(8), dp(8), dp(8)) })
+                }
+                "month" -> FrameLayout(act).apply {
+                    background = material(24); setPadding(dp(10), dp(12), dp(10), dp(10))
+                    addView(InfoViews.monthCard(act, InfoData.eventsToday(act)), FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                }
+                "calendar" -> calendarWidget()
+                "battery" -> batteryWidget()
+                else -> weatherWidget()
+            }
+            h.addView(v, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            if (editing) badge(h)
+        }
+        wireEdit(h)
+    }
+
+    /** Long-press anywhere on a widget: edit mode (children too, so it works over buttons). In edit mode a tap picks. */
+    private fun wireEdit(h: FrameLayout) {
+        val lp = View.OnLongClickListener { startEdit(); true }
+        fun wire(v: View) { v.setOnLongClickListener(lp); if (v is ViewGroup) for (i in 0 until v.childCount) wire(v.getChildAt(i)) }
+        wire(h)
+        if (editing) h.getChildAt(0)?.setOnClickListener { pickFor(h) }
+    }
+
+    private fun batteryWidget(): View {
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = material(22)
+        }
+        val lvl = battery?.invoke() ?: 0
+        box.addView(BatteryRing(act).apply { set(lvl, charging?.invoke() == true) }, LinearLayout.LayoutParams(dp(48), dp(48)))
+        box.addView(LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(10), 0, 0, 0)
+            addView(TextView(act).apply { text = "Batteries"; textSize = 11f; setTextColor(0x99FFFFFF.toInt()); typeface = Typeface.DEFAULT_BOLD })
+            addView(TextView(act).apply { text = "$lvl%"; textSize = 24f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+            addView(TextView(act).apply { text = if (charging?.invoke() == true) "Charging" else "This phone"; textSize = 10f; setTextColor(0x99FFFFFF.toInt()) })
+        })
+        return box
+    }
+
+    private fun badge(h: FrameLayout) {
+        h.addView(TextView(act).apply {
+            text = "⇄"; textSize = 13f; setTextColor(Color.BLACK); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            background = Glass.circle(0xF2FFFFFF.toInt()); elevation = dp(3).toFloat()
+            setOnClickListener { pickFor(h) }
+        }, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.TOP or Gravity.START).apply { setMargins(dp(4), dp(4), 0, 0) })
+    }
+
+    private var doneBar: View? = null
+    private fun startEdit() {
+        if (editing) return
+        editing = true
+        land?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        for ((name, h) in slots) { fill(h, name); wiggle(h, true) }
+        val page = land as? FrameLayout ?: return
+        val bar = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; elevation = dp(8).toFloat()
+        }
+        fun pillBtn(t: String, fn: () -> Unit) = TextView(act).apply {
+            text = t; textSize = 13f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+            setPadding(dp(16), 0, dp(16), 0); background = Glass.panel(act, 16f)
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); fn() }
+        }
+        bar.addView(pillBtn("Arrange apps…") { stopEdit(); onEditHome?.invoke() }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(32)).apply { marginEnd = dp(8) })
+        bar.addView(pillBtn("Reset") { listOf("big", "mini", "w1", "w2").forEach { settingsStore.setDuoSlot(it, slotDefault[it] ?: "") }
+            for ((n, h) in slots) fill(h, n) }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(32)).apply { marginEnd = dp(8) })
+        bar.addView(pillBtn("Done") { stopEdit() }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(32)))
+        page.addView(bar, FrameLayout.LayoutParams(WRAP_CONTENT, dp(34), Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = dp(4) })
+        doneBar = bar
+    }
+
+    private fun stopEdit() {
+        if (!editing) return
+        editing = false
+        closePopup(true)
+        doneBar?.let { (it.parent as? ViewGroup)?.removeView(it) }; doneBar = null
+        wiggles.forEach { it.cancel() }; wiggles.clear()
+        for ((name, h) in slots) { wiggle(h, false); fill(h, name) }
+    }
+
+    private fun wiggle(v: View, on: Boolean) {
+        v.animate().cancel()
+        if (!on) { v.rotation = 0f; return }
+        val a = android.animation.ObjectAnimator.ofFloat(v, View.ROTATION, -0.9f, 0.9f).apply {
+            duration = 260; repeatMode = android.animation.ValueAnimator.REVERSE; repeatCount = android.animation.ValueAnimator.INFINITE
+            startDelay = (0..120).random().toLong()
+        }
+        a.start()
+        v.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(x: View) {}
+            override fun onViewDetachedFromWindow(x: View) { a.cancel() }
+        })
+        wiggles += a
+    }
+    private val wiggles = ArrayList<android.animation.ObjectAnimator>()
+
+    /** The widget picker for one slot. */
+    private fun pickFor(h: FrameLayout) {
+        val name = slots.entries.firstOrNull { it.value === h }?.key ?: return
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(14), dp(18), dp(14)); background = material(28)
+        }
+        box.addView(TextView(act).apply {
+            text = when (name) { "big" -> "Big widget"; "mini" -> "Under the clock"; "w1" -> "Top widget 1"; else -> "Top widget 2" }
+            textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+        })
+        val grid = GridLayout(act).apply { columnCount = 3 }
+        val cur = kindOf(name)
+        for ((k, label) in choices(name)) grid.addView(TextView(act).apply {
+            text = label; textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (k == cur) Color.BLACK else Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(if (k == cur) Color.WHITE else 0x33FFFFFF) }
+            setOnClickListener { v ->
+                v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                settingsStore.setDuoSlot(name, k); closePopup(); fill(h, name)
+                Motion.scaleTo(h, 0.92f, Motion.SNAPPY); h.postDelayed({ Motion.scaleTo(h, 1f, Motion.BOUNCY) }, 120)
+            }
+        }, GridLayout.LayoutParams().apply { width = dp(118); height = dp(40); setMargins(dp(4), dp(4), dp(4), dp(4)) })
+        box.addView(grid, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        showPopup("pick", box, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.CENTER), dim = true)
+    }
+
+    /** Opens the portrait Home Screen editor (to arrange apps, which the Duo grid follows). */
+    var onEditHome: (() -> Unit)? = null
 
     // ---------------------------------------------------------------- popups (one at a time)
     private fun showPopup(kind: String, v: View, lp: FrameLayout.LayoutParams, dim: Boolean = false) {
@@ -288,7 +453,9 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         closePopup(immediate = true)
         val layer = FrameLayout(act).apply {
             isClickable = true; setOnClickListener { closePopup() }
-            if (dim) setBackgroundColor(0x99000000.toInt())
+            // Above the island pill (which has elevation); the page behind fades well back.
+            elevation = dp(12).toFloat()
+            if (dim) setBackgroundColor(0xD9000000.toInt())
         }
         v.isClickable = true
         layer.addView(v, lp)
@@ -300,7 +467,16 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         v.animate().scaleX(1f).scaleY(1f).setDuration((320 * Motion.scale).toLong()).setInterpolator(ease).start()
     }
 
+    /** Soft-blur the Duo page under a full popup (Android 12+), so only the popup reads clearly. */
+    private fun blurBehind(on: Boolean) {
+        val page = land as? FrameLayout ?: return
+        if (Build.VERSION.SDK_INT < 31) return
+        val fx = if (on) android.graphics.RenderEffect.createBlurEffect(dp(14).toFloat(), dp(14).toFloat(), android.graphics.Shader.TileMode.CLAMP) else null
+        for (i in 0 until page.childCount) { val c = page.getChildAt(i); if (c !== popup) c.setRenderEffect(fx) }
+    }
+
     private fun closePopup(immediate: Boolean = false) {
+        blurBehind(false)
         val p = popup ?: return
         popup = null; popupKind = ""; volSeek = null
         land?.removeCallbacks(autoClose)
@@ -505,7 +681,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         val kw = minOf(dp(50), (W - dp(120)) / 10)
         fun key(t: String, wMul: Float = 1f, fn: () -> Unit) = TextView(act).apply {
             text = t; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
-            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0x40FFFFFF) }
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0xFF3A3A3E.toInt()) }
             setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); fn(); refresh() }
             layoutParams = LinearLayout.LayoutParams((kw * wMul).toInt() - dp(5), dp(36)).apply { setMargins(dp(2), dp(2), dp(3), dp(3)) }
         }
@@ -523,6 +699,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         box.addView(keys, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
         refresh()
         showPopup("search", box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply { topMargin = dp(6) }, dim = true)
+        blurBehind(true)
     }
 
     /** Duo-style battery: a thin ring that fills with the level, the number (or ⚡) inside. */
@@ -690,6 +867,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     /** Back closes an open folder first. */
     fun back(): Boolean {
         if (popup != null) { closePopup(); return true }
+        if (editing) { stopEdit(); return true }
         if (folderLayer != null) { closeFolder(); return true }; return false
     }
 
@@ -814,7 +992,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     override fun onHidden() {
         slideshow = null
-        land?.removeCallbacks(tick); popup = null; popupKind = ""; islandPill = null; miniHolder = null; batteryRing = null
+        land?.removeCallbacks(tick); popup = null; popupKind = ""; islandPill = null; batteryRing = null; slots.clear(); editing = false; doneBar = null; wiggles.forEach { it.cancel() }; wiggles.clear()
         folderLayer = null; pageLayer = null
         onChrome?.invoke(true)
         for ((v, vis) in hiddenUnder) v.visibility = vis

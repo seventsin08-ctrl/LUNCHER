@@ -740,6 +740,10 @@ class Settings(ctx: Context) {
         }
 
     // ---- iPhone Features (1–35). Each one can be switched off in Settings › iPhone Features.
+    /** iPhone Duo page: which widget sits in each slot ("big", "mini", "w1", "w2"). */
+    fun duoSlot(slot: String, def: String): String = p.getString("s_duo_$slot", def) ?: def
+    fun setDuoSlot(slot: String, v: String) { p.edit().putString("s_duo_$slot", v).apply() }
+
     fun ios(id: String): Boolean = p.getBoolean("s_ios_$id", Ios.byId(id).defaultOn)
     fun setIos(id: String, on: Boolean) = put("s_ios_$id", on)
     /** Apps that need your fingerprint to open (App Lock). */
