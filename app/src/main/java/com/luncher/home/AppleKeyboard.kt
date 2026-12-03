@@ -34,7 +34,7 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private fun dp(v: Float) = (v * d).roundToInt()
     private val spring = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
-    private val rows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(3f), dp(8f), dp(3f), dp(4f)) }
+    private val rows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4f), dp(10f), dp(4f), dp(8f)) }
     private val bubble = TextView(ctx).apply {
         textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL)
         background = GradientDrawable().apply { cornerRadius = dp(10f).toFloat(); setColor(0xFF6E6E73.toInt()) }
@@ -53,7 +53,8 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
 
     init {
         clipChildren = false; clipToPadding = false
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6202023.toInt(), 0xF2161618.toInt()))
+        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xE6202023.toInt(), 0xF2161618.toInt())).apply {
+            cornerRadius = dp(24f).toFloat() }
         addView(rows, LayoutParams(MATCH_PARENT, WRAP_CONTENT))
         addView(bubble, LayoutParams(dp(52f), dp(60f)))
         build()
@@ -85,7 +86,7 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
                 }
                 true
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(44f), weight).apply { setMargins(dp(3f), dp(5f), dp(3f), dp(5f)) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(50f), weight).apply { setMargins(dp(2.5f), dp(5f), dp(2.5f), dp(5f)) }
         }
 
     private val repeat = object : Runnable { override fun run() { onBackspace?.invoke(); h.postDelayed(this, 70) } }

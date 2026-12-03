@@ -2212,8 +2212,11 @@ class MainActivity : Activity() {
             }
             visibility = View.GONE
         }
+        // Fits inside the screen as a rounded panel, lifted a little above the gesture bar.
+        // The overlay's side padding was clipping the keys (q and p were cut off).
+        searchOverlay.clipToPadding = false; searchOverlay.clipChildren = false
         searchOverlay.addView(appleKeys, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            marginStart = -dp(16); marginEnd = -dp(16) })
+            marginStart = -dp(10); marginEnd = -dp(10); bottomMargin = dp(12); topMargin = dp(6) })
         // Tapping the field brings the built-in keyboard back.
         searchField.setOnClickListener {
             if (settings.builtInKeyboard && appleKeys.visibility != View.VISIBLE && !searchField.showSoftInputOnFocus) {
