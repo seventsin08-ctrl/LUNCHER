@@ -1,5 +1,6 @@
 package com.luncher.home
 
+import kotlin.math.abs
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.ColorFilter
@@ -41,6 +42,10 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     /** Notification "vibrate": wave height (0 = still) and its running time. */
     var wobble = 0f
     var wobbleT = 0f
+    /** Liquid tilt: -1..1 (+ = right side down). The glass surface stays level like water, so it rises on the low side. */
+    var tilt = 0f
+    /** Slosh: -1..1, a wave that rocks the surface while the liquid is still moving. */
+    var slosh = 0f
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -95,14 +100,14 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
             intArrayOf(Color.TRANSPARENT, Color.argb(200, 255, 140, 70), Color.argb(240, 255, 230, 190), Color.WHITE,
                 Color.argb(230, 140, 210, 255), Color.argb(210, 170, 120, 255), Color.TRANSPARENT),
             floatArrayOf(0f, 0.2f, 0.38f, 0.5f, 0.64f, 0.8f, 1f), Shader.TileMode.CLAMP)
-        buildCurve(0f)
-        bowl.reset(); bowl.addPath(curve); bowl.lineTo(w, h); bowl.lineTo(0f, h); bowl.close()
+        buildCurve(0f); rebuildBowl()
+        curved = false
     }
 
-    /** The horizon: higher at the sides, dipping in the middle; with a wave while it vibrates. */
-    private fun buildCurve(amp: Float) {
+    /** The horizon: higher at the sides, dipping in the middle; leaning with [lift], rocking with [rock], waving with [amp]. */
+    private fun buildCurve(amp: Float, lift: Float = 0f, rock: Float = 0f) {
         curve.reset()
-        if (amp < 0.2f) {
+        if (amp < 0.2f && abs(lift) < 0.2f && abs(rock) < 0.2f) {
             curve.moveTo(0f, horizon - sag)
             curve.quadTo(w / 2f, horizon + sag, w, horizon - sag)
             return
@@ -112,11 +117,17 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
             val x = w * i / steps
             val u = x / w
             // Same dip as the quad curve (parabola), plus a travelling wave that fades at the ends.
-            val base = horizon - sag + 4f * sag * u * (1f - u)
-            val y = base + amp * kotlin.math.sin(u * 18.85f - wobbleT) * kotlin.math.sin(u * Math.PI.toFloat())
+            var y = horizon - sag + 4f * sag * u * (1f - u)
+            if (amp >= 0.2f) y += amp * kotlin.math.sin(u * 18.85f - wobbleT) * kotlin.math.sin(u * Math.PI.toFloat())
+            // Liquid: the surface stays level with the ground, so it climbs on the side you tip down,
+            // and rocks back and forth (first slosh mode) while it settles.
+            y -= lift * (2f * u - 1f)
+            y += rock * kotlin.math.cos(u * Math.PI.toFloat())
             if (i == 0) curve.moveTo(x, y) else curve.lineTo(x, y)
         }
     }
+
+    private fun rebuildBowl() { bowl.reset(); bowl.addPath(curve); bowl.lineTo(w, h); bowl.lineTo(0f, h); bowl.close() }
 
     override fun draw(c: Canvas) {
         val b = bounds
@@ -129,19 +140,26 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         c.clipPath(shape)
         c.drawColor(base)
 
+        // Shape the surface for this frame (only when something moves it — a still orb uses the cached curve).
+        val amp = if (streak > 0.01f) wobble * minOf(h * 0.12f, 5f * density) else 0f
+        val lift = tilt * minOf(h * 0.16f, 6f * density)
+        val rock = slosh * minOf(h * 0.1f, 4f * density)
+        val bend = amp >= 0.2f || abs(lift) >= 0.2f || abs(rock) >= 0.2f
+        if (bend || curved) { buildCurve(amp, lift, rock); rebuildBowl() }
+        curved = bend
+        val top = horizon - sag - abs(lift) - abs(rock)
+
         // White glass bowl, misty edge, side shading.
         fill.shader = bowlShader; c.drawPath(bowl, fill)
         c.save(); c.clipPath(bowl)
-        fill.shader = mistShader; c.drawRect(0f, horizon - sag, w, h, fill)
-        fill.shader = sideShader; c.drawRect(0f, horizon - sag, w, h, fill)
+        fill.shader = mistShader; c.drawRect(0f, top, w, h, fill)
+        fill.shader = sideShader; c.drawRect(0f, top, w, h, fill)
         c.restore()
 
         // Rainbow light along the horizon (slides with the phase; waves when a notification arrives).
         if (streak > 0.01f) {
-            val amp = wobble * minOf(h * 0.12f, 5f * density)
-            if (amp >= 0.2f) buildCurve(amp) else if (wobbleWas) buildCurve(0f)
-            wobbleWas = amp >= 0.2f
-            m.setTranslate((phase - 0.5f) * w * 0.3f, 0f)
+            // The light pools toward the low side, like it's floating on the liquid.
+            m.setTranslate((phase - 0.5f) * w * 0.3f + tilt * w * 0.2f, 0f)
             rainbow?.setLocalMatrix(m)
             line.shader = rainbow
             val boost = 1f + wobble * 0.5f
@@ -166,7 +184,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         r.set(b.left + i, b.top + i, b.right - i, b.bottom - i)
         c.drawRoundRect(r, rad - i, rad - i, rimPaint)
     }
-    private var wobbleWas = false
+    private var curved = false
 
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}

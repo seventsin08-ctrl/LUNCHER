@@ -797,6 +797,10 @@ class Settings(ctx: Context) {
     var kbWidth: Int
         get() = p.getInt("s_kb_width", 100)
         set(v) = put("s_kb_width", v)
+    /** Air Glass: tilt the phone and the rainbow flows like liquid. */
+    var islandLiquid: Boolean
+        get() = p.getBoolean("s_isl_liquid", true)
+        set(v) = put("s_isl_liquid", v)
     /** The round bubble beside the island: swipe it for Timer, Date, Tasks, Clock, Fitness… */
     var islandSideFns: Boolean
         get() = p.getBoolean("s_isl_side_fns", true)

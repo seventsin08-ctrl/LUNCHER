@@ -26,6 +26,9 @@ object Tilt : SensorEventListener {
         private set
     var y = 0f
         private set
+    /** Absolute side-to-side lean: -1 = left edge down, +1 = right edge down (no neutral re-centring). */
+    var rawX = 0f
+        private set
 
     private var manager: SensorManager? = null
     private var registered = false
@@ -64,6 +67,7 @@ object Tilt : SensorEventListener {
     override fun onSensorChanged(e: SensorEvent) {
         val rx = -e.values[0] / SensorManager.GRAVITY_EARTH
         val ry = e.values[1] / SensorManager.GRAVITY_EARTH
+        rawX = rx.coerceIn(-1f, 1f)
         if (baseX.isNaN()) { baseX = rx; baseY = ry }
         baseX += (rx - baseX) * 0.008f
         baseY += (ry - baseY) * 0.008f

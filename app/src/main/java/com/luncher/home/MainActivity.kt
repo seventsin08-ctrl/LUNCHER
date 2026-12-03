@@ -1947,6 +1947,7 @@ class MainActivity : Activity() {
         if (!::island.isInitialized) return
         island.sizeScale = settings.islandScale / 100f
         island.style = settings.islandStyle
+        island.liquidOn = settings.islandLiquid
         island.anim = settings.islandAnim
         island.offsetX = dp(settings.islandX).toFloat()
         island.applyLook()

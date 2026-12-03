@@ -790,6 +790,7 @@ class DynamicIsland(
         sheen.lens = style == "lens" && !expanded
         // Air Glass orb: shown on the resting island, faded out while a panel is open (dark glass there).
         val airOn = style == "air" && !toolsMode
+        syncLiquid()
         val wasAir = airGlass.visibility == View.VISIBLE && airGlass.alpha > 0.5f
         if (airOn) {
             if (airGlass.visibility != View.VISIBLE) { airGlass.alpha = 0f; airGlass.visibility = View.VISIBLE }
@@ -1164,6 +1165,45 @@ class DynamicIsland(
         }
     }
     private fun stopDrift() { drift?.cancel(); drift = null; airDrawable.glow = 1f }
+
+    // ---------------------------------------------------------------- Liquid tilt
+    /** Tilt the phone left / right and the Air rainbow and glass flow like liquid. */
+    var liquidOn = true
+        set(v) { field = v; syncLiquid() }
+    private var liqT = 0f; private var liqV = 0f; private var liqTarget = 0f
+    private var liqRunning = false; private var liqLast = 0L; private var liqAttached = false
+    private val liqListener: () -> Unit = {
+        liqTarget = (Tilt.rawX * 1.7f).coerceIn(-1f, 1f)
+        kickLiquid()
+    }
+    private fun kickLiquid() {
+        if (liqRunning) return
+        liqRunning = true; liqLast = 0L
+        android.view.Choreographer.getInstance().postFrameCallback(liqFrame)
+    }
+    /** A soft, slightly bouncy spring: the liquid overshoots a little and sloshes back, every display frame (up to 120 Hz). */
+    private val liqFrame = object : android.view.Choreographer.FrameCallback {
+        override fun doFrame(ns: Long) {
+            val dt = if (liqLast == 0L) 0.008f else ((ns - liqLast) / 1e9f).coerceIn(0.001f, 0.05f)
+            liqLast = ns
+            liqV += ((liqTarget - liqT) * 55f - liqV * 5.5f) * dt
+            liqT += liqV * dt
+            airDrawable.tilt = liqT
+            airDrawable.slosh = (liqV * 0.22f).coerceIn(-1f, 1f)
+            if (airGlass.isShown) airGlass.invalidate()
+            if (abs(liqV) < 0.003f && abs(liqTarget - liqT) < 0.003f) {
+                liqT = liqTarget; liqV = 0f; airDrawable.tilt = liqT; airDrawable.slosh = 0f
+                if (airGlass.isShown) airGlass.invalidate()
+                liqRunning = false
+            } else android.view.Choreographer.getInstance().postFrameCallback(this)
+        }
+    }
+    /** Listen to the motion sensor only while the Air orb is on screen and the feature is on. */
+    private fun syncLiquid() {
+        val want = liquidOn && style == "air" && !toolsMode && !overlayMode && Motion.scale > 0f
+        if (want && !liqAttached) { Tilt.add(act, liqListener); liqAttached = true }
+        else if (!want && liqAttached) { Tilt.remove(liqListener); liqAttached = false; liqTarget = 0f; kickLiquid() }
+    }
     private fun shimmer() {
         if (Motion.scale <= 0f) { airDrawable.phase = 0.5f; return }
         shimmering = true
