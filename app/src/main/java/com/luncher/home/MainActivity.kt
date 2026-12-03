@@ -4639,6 +4639,7 @@ class MainActivity : Activity() {
         updateDragEdge(rawX, rawY)
         previewAppReorder(rawX, rawY)
         // Droplet: nearby apps and widgets dip like water around the dragged app.
+        Droplet.rings = settings.dropletRings
         if (settings.droplet && anim > 0f) Droplet.field(listOf(currentPageFrame(), dockRow), rawX, rawY, d.source, root)
     }
 

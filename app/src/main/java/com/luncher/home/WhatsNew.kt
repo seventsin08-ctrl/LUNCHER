@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        218 to listOf("💧 Droplet effect: no more circles around your finger — only the apps move like water when you drag and drop. (Want the rings back? Settings › Animations › Droplet Rings)"),
         217 to listOf("⌨️ Search has its own iPhone-style keyboard: dark keys with the letter popping up over your finger, ⇧ shift (double-tap for caps lock), ⌫ that repeats when held, a 123 page with numbers, maths (× ÷ + = %) and symbols, and a blue search key",
             "✨ The keys rise in row by row when Search opens; 🌐 switches to your phone's own keyboard",
             "⚙️ Settings › Search · Focus · Extras › Built-in Keyboard"),

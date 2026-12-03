@@ -49,6 +49,9 @@ object Droplet {
     private var wakeX = 0f
     private var wakeY = 0f
 
+    /** Draw the water ring circles too (Settings › Animations › Droplet Rings). Off = only the apps move. */
+    @Volatile var rings = false
+
     /** Call on every drag move with the finger's screen position. */
     fun field(groups: List<ViewGroup?>, rawX: Float, rawY: Float, exclude: View?, root: FrameLayout? = null) {
         if (Motion.scale <= 0f) return
@@ -112,6 +115,8 @@ object Droplet {
 
     /** Spawn a water ripple at a screen point: [strong] = the drop splash, else a small trailing wake. */
     private fun ripple(root: FrameLayout, rawX: Float, rawY: Float, strong: Boolean) {
+        // Off by default: only the apps move (Settings › Animations › Droplet Rings brings the circles back).
+        if (!rings) return
         val rootLoc = IntArray(2); root.getLocationOnScreen(rootLoc)
         val ring = Ring(root.context, strong).apply { cx = rawX - rootLoc[0]; cy = rawY - rootLoc[1] }
         root.addView(ring, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))

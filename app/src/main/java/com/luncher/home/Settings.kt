@@ -787,6 +787,10 @@ class Settings(ctx: Context) {
     var builtInKeyboard: Boolean
         get() = p.getBoolean("s_own_keyboard", true)
         set(v) = put("s_own_keyboard", v)
+    /** Droplet: also draw the ring circles (off = only the apps move). */
+    var dropletRings: Boolean
+        get() = p.getBoolean("s_droplet_rings", false)
+        set(v) = put("s_droplet_rings", v)
     /** Sideways Clock slides: up to 3, each a left and right half (see SideClock.KINDS). */
     var sideSlides: List<Pair<String, String>>
         get() = (p.getString("s_side_slides", null) ?: "clock,timer").split(";").mapNotNull { sl ->
