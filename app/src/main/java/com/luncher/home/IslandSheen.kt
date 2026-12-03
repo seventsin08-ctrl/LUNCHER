@@ -20,6 +20,11 @@ import android.graphics.drawable.Drawable
  */
 class IslandSheen(private val density: Float) : Drawable() {
     var lens = false
+    /** iPhone Air glass orb: dark glass core, bright glossy bottom and a rainbow light streak. */
+    var air = false
+    /** 0..1 sweep of the rainbow streak (animated briefly whenever the island changes). */
+    var phase = 0.5f
+    private val streak = Paint(Paint.ANTI_ALIAS_FLAG)
     var mic = false
     var cam = false
 
@@ -50,6 +55,7 @@ class IslandSheen(private val density: Float) : Drawable() {
             r.set(b.left + i, b.top + i, b.right - i, b.bottom - i)
             c.drawRoundRect(r, rad - i, rad - i, rim)
         }
+        if (air && h <= 64f * density) drawAir(c, w, h)
         // Privacy dots sit inside the right end of the small island (not on open panels).
         if (h > 64f * density) return
         val d = 3.2f * density
@@ -61,6 +67,40 @@ class IslandSheen(private val density: Float) : Drawable() {
         }
         if (cam) { dot.color = 0xFF30D158.toInt(); c.drawCircle(x, if (w < 3 * h) b.top + d * 1.4f else y, d, dot); x -= d * 2.8f }
         if (mic) { dot.color = 0xFFFF9F0A.toInt(); c.drawCircle(x, if (w < 3 * h) b.top + d * 1.4f else y, d, dot) }
+    }
+
+    private fun drawAir(c: Canvas, w: Float, h: Float) {
+        val b = bounds
+        val rad = h / 2f
+        // Soft white glow along the bottom: the light passing through the glass.
+        r.set(b.left + w * 0.08f, b.top + h * 0.55f, b.right - w * 0.08f, b.bottom - h * 0.04f)
+        hi.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.TRANSPARENT, Color.argb(120, 255, 255, 255), Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, hi)
+        // The rainbow streak across the middle; it slides a little with the phase.
+        val cy = b.top + h * 0.6f
+        val span = w * 0.62f
+        val cx = b.exactCenterX() + (phase - 0.5f) * w * 0.18f
+        val left = cx - span / 2f; val right = cx + span / 2f
+        streak.shader = LinearGradient(left, 0f, right, 0f,
+            intArrayOf(Color.TRANSPARENT, Color.argb(200, 255, 120, 60), Color.argb(230, 255, 236, 200), Color.argb(255, 255, 255, 255),
+                Color.argb(220, 120, 220, 255), Color.argb(200, 180, 120, 255), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.18f, 0.36f, 0.5f, 0.64f, 0.82f, 1f), Shader.TileMode.CLAMP)
+        val th = maxOf(1.2f * density, h * 0.09f)
+        r.set(left, cy - th, right, cy + th)
+        c.drawOval(r, streak)
+        // A thinner bright core makes it read as light, not paint.
+        r.set(left + span * 0.2f, cy - th * 0.35f, right - span * 0.2f, cy + th * 0.35f)
+        c.drawOval(r, streak)
+        // Glossy shell: a light rim, brightest at the bottom, and a faint highlight on top.
+        rim.strokeWidth = maxOf(1f, 1.2f * density)
+        rim.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
+            Color.argb(70, 255, 255, 255), Color.argb(210, 255, 255, 255), Shader.TileMode.CLAMP)
+        val i = rim.strokeWidth / 2f
+        r.set(b.left + i, b.top + i, b.right - i, b.bottom - i)
+        c.drawRoundRect(r, rad - i, rad - i, rim)
+        r.set(b.left + w * 0.2f, b.top + h * 0.07f, b.right - w * 0.2f, b.top + h * 0.3f)
+        hi.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.argb(45, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        c.drawRoundRect(r, r.height() / 2f, r.height() / 2f, hi)
     }
 
     override fun setAlpha(alpha: Int) {}

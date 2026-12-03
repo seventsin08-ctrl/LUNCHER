@@ -146,6 +146,14 @@ class IslandPhoneMock(ctx: Context, private val s: Settings) : View(ctx) {
             paint.color = if (dragging) 0xFF0A84FF.toInt() else ThemeEngine.alpha(ThemeEngine.accent, 220)
             c.drawRoundRect(isl, isl.height() / 2, isl.height() / 2, paint); paint.style = Paint.Style.FILL
         }
+        if (s.islandStyle == "air" && !s.islandFace) {
+            paint.shader = android.graphics.LinearGradient(0f, isl.top, 0f, isl.bottom,
+                intArrayOf(Color.BLACK, Color.BLACK, 0xFF4A4A52.toInt(), 0xFFB9B9C2.toInt()), floatArrayOf(0f, 0.45f, 0.75f, 1f),
+                android.graphics.Shader.TileMode.CLAMP)
+            c.drawRoundRect(isl, isl.height() / 2, isl.height() / 2, paint); paint.shader = null
+            sheen.lens = false; sheen.air = true
+            sheen.setBounds(isl.left.toInt(), isl.top.toInt(), isl.right.toInt(), isl.bottom.toInt()); sheen.draw(c); sheen.air = false
+        }
         if (s.islandStyle == "lens" && !s.islandFace) {
             sheen.lens = true; sheen.setBounds(isl.left.toInt(), isl.top.toInt(), isl.right.toInt(), isl.bottom.toInt()); sheen.draw(c)
         }

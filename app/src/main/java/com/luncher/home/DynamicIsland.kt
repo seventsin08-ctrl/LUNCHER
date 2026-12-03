@@ -547,7 +547,7 @@ class DynamicIsland(
     // ---- Look & feel (Settings › Dynamic Island)
     /** Size of the small island, 0.8..1.3. */
     var sizeScale = 1f
-    /** black | glass | outline | color */
+    /** black | glass | outline | color | lens | air */
     var style = "black"
     /** spring | fade | slide | zoom */
     var anim = "spring"
@@ -584,10 +584,19 @@ class DynamicIsland(
                 "color" -> setColor(IconFactory.blend(Color.BLACK, ThemeEngine.accent, 0.38f))
                 // Lens: deep glass, almost black in the middle so the camera disappears into it.
                 "lens" -> { setColor(Color.argb(if (expanded) 252 else 245, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
+                // iPhone Air glass: a dark glass orb that lightens toward the bottom. Opened panels
+                // stay dark glass so text and controls stay easy to read.
+                "air" -> if (expanded) { setColor(Color.argb(248, 14, 14, 18)); setStroke(maxOf(1, dp(1)), Color.argb(90, 255, 255, 255)) }
+                    else { orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                        colors = intArrayOf(Color.BLACK, Color.BLACK, 0xFF0B0B0F.toInt(), 0xFF4A4A52.toInt(), 0xFFB9B9C2.toInt()) }
                 else -> setColor(Color.BLACK)
             }
         }
         sheen.lens = style == "lens" && !expanded
+        val wasAir = sheen.air
+        sheen.air = style == "air" && !expanded
+        // The rainbow light glides across once whenever the island settles back.
+        if (sheen.air && (!wasAir || !shimmering)) shimmer()
         pill.foreground = sheen
         sheen.invalidateSelf()
         if (!expanded && !dragging && !toolsMode) {
@@ -853,6 +862,20 @@ class DynamicIsland(
         pill.isEnabled = !on
     }
     private var searching = false
+    private var shimmering = false
+    private fun shimmer() {
+        if (Motion.scale <= 0f) { sheen.phase = 0.5f; return }
+        shimmering = true
+        android.animation.ValueAnimator.ofFloat(0f, 1f, 0.5f).apply {
+            duration = (1100 * Motion.scale).toLong().coerceAtLeast(1)
+            interpolator = android.view.animation.DecelerateInterpolator(1.6f)
+            addUpdateListener { sheen.phase = it.animatedValue as Float; sheen.invalidateSelf(); pill.invalidate() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) { shimmering = false }
+            })
+            start()
+        }
+    }
 
     private fun idleW() = when {
         toolsOn && toolsOpen -> dp(16) + toolCount * dp(34)

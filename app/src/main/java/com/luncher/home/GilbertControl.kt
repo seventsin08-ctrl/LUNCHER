@@ -44,7 +44,7 @@ object GilbertControl {
         "dockStyle" to listOf("glass", "dark", "light", "clear"),
         "libraryStyle" to listOf("folders", "list"),
         "notifStyle" to listOf("launcher", "original", "both"),
-        "islandStyle" to listOf("black", "glass", "outline", "color"),
+        "islandStyle" to listOf("black", "glass", "outline", "color", "lens", "air"),
         "gilbertFace" to listOf("orb", "classic", "happy", "dots", "sleepy"),
         "gilbertTitle" to listOf("auto", "sir", "boss", "name"),
         "gilbertTalkStyle" to listOf("jarvis", "vision"))

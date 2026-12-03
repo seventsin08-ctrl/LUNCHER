@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        224 to listOf("🫧 New island style: Air Glass — the iPhone Air glass bubble with a rainbow light streak",
+            "📏 Island Size Presets: iPhone 14 Pro, iPhone Air, iPhone 18 Pro Max and iPad Pro M5, plus a wider size slider (60–150%) — everything inside resizes with it"),
         223 to listOf("📁 The app menu now opens on top of the folder, and the folder stays open after",
             "✏️ Edit inside a folder: tap Edit (or ⋯ › Edit folder) — apps wiggle, drag to reorder, tap − to remove, rename it, then Done"),
         222 to listOf("📁 Apps inside folders: hold one and let go to get App Info, Uninstall, Remove from Folder, Edit and its shortcuts. Hold and move to drag it out"),

@@ -564,11 +564,11 @@ class Settings(ctx: Context) {
         set(v) = put("s_cc_style", v)
 
     // ---- Island look
-    /** 80..130 % */
+    /** 60..150 % (presets: iPhone 14 Pro 100, iPhone Air 108, iPhone 18 Pro Max 118, iPad Pro M5 132) */
     var islandScale: Int
         get() = p.getInt("s_isl_scale", 100)
         set(v) = put("s_isl_scale", v)
-    /** black | glass | outline | color */
+    /** black | glass | outline | color | lens | air */
     var islandStyle: String
         get() = p.getString("s_isl_style", "black") ?: "black"
         set(v) = put("s_isl_style", v)

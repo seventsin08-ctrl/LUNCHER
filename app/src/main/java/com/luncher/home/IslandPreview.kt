@@ -82,9 +82,12 @@ class IslandPreview(ctx: Context) : FrameLayout(ctx) {
                 "outline" -> { setColor(Color.BLACK); setStroke(maxOf(2, dp(2)), ThemeEngine.alpha(ThemeEngine.accent, 220)) }
                 "color" -> setColor(IconFactory.blend(Color.BLACK, ThemeEngine.accent, 0.38f))
                 "lens" -> { setColor(Color.argb(235, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
+                "air" -> { orientation = GradientDrawable.Orientation.TOP_BOTTOM
+                    colors = intArrayOf(Color.BLACK, Color.BLACK, 0xFF0B0B0F.toInt(), 0xFF4A4A52.toInt(), 0xFFB9B9C2.toInt()) }
                 else -> setColor(Color.BLACK)
             }
         }
+        pill.foreground = if (style == "air") IslandSheen(resources.displayMetrics.density).apply { air = true } else null
         // Exactly where the real island goes (same maths as the Home Screen), camera included.
         val spot = IslandGeometry.place(resources.displayMetrics.density, screen.widthPx, if (statusTop > 0) statusTop else screen.statusTop,
             if (cutTop > 0) cutTop else screen.cutTop, screen.camera,

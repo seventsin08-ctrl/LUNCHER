@@ -833,9 +833,14 @@ class SettingsActivity : Activity() {
             }
         }
         info(isl, "Tip: you can also long-press the island on the Home Screen and drag it. It's saved the same way.")
-        slider(isl, "Island Size", 80, 130, s.islandScale, { "$it%" },
+        // Size presets, like the island on each device; the slider below fine-tunes it.
+        val presets = listOf("100" to "14 Pro", "108" to "Air", "118" to "18 Pro Max", "132" to "iPad M5")
+        segment(isl, "Island Size Preset", presets, presets.firstOrNull { it.first == s.islandScale.toString() }?.first ?: "") {
+            s.islandScale = it.toInt(); pv?.scale = s.islandScale; previewChanged(replay = true); rebuild()
+        }
+        slider(isl, "Island Size", 60, 150, s.islandScale.coerceIn(60, 150), { "$it%" },
             live = { pv?.scale = it; s.islandScale = it; previewChanged() }) { s.islandScale = it; pv?.scale = it; previewChanged() }
-        segment(isl, "Island Style", listOf("lens" to "Lens", "black" to "Black", "glass" to "Glass", "outline" to "Outline", "color" to "Color"),
+        segment(isl, "Island Style", listOf("air" to "Air Glass", "lens" to "Lens", "black" to "Black", "glass" to "Glass", "outline" to "Outline", "color" to "Color"),
             s.islandStyle) {
             s.islandStyle = it; pv?.style = it
             // The small round glass lens replaces Gilbert's round face (both sit on the camera).
@@ -846,6 +851,8 @@ class SettingsActivity : Activity() {
             }
             previewChanged(replay = true)
         }
+        if (s.islandStyle == "air") info(isl, "Air Glass: the iPhone Air look — a dark glass bubble with a glossy bottom and a " +
+            "rainbow light streak that glides across whenever the island changes. Opened panels stay dark glass so text is easy to read.")
         if (s.islandStyle == "lens") info(isl, "Lens: a small round liquid-glass bubble around the front camera. It grows into a pill when " +
             "something happens (music, timers, calls) and shrinks back to the lens after.")
         toggle(isl, "Privacy Dots", "Like iPhone: an orange dot in the island while any app uses the microphone, a green dot while " +
