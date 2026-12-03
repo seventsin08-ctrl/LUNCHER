@@ -44,8 +44,8 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     var wobbleT = 0f
     /** Liquid tilt: -1..1 (+ = right side down). The glass surface stays level like water, so it rises on the low side. */
     var tilt = 0f
-    /** Slosh: -1..1, a wave that rocks the surface while the liquid is still moving. */
-    var slosh = 0f
+    /** Water surface heights (-1..1 per column, + = higher), from [WaterSurface]; null = still. */
+    var water: FloatArray? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -107,12 +107,13 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     /** The horizon: higher at the sides, dipping in the middle; leaning with [lift], rocking with [rock], waving with [amp]. */
     private fun buildCurve(amp: Float, lift: Float = 0f, rock: Float = 0f) {
         curve.reset()
-        if (amp < 0.2f && abs(lift) < 0.2f && abs(rock) < 0.2f) {
+        val wa = water
+        if (amp < 0.2f && abs(lift) < 0.2f && abs(rock) < 0.2f && wa == null) {
             curve.moveTo(0f, horizon - sag)
             curve.quadTo(w / 2f, horizon + sag, w, horizon - sag)
             return
         }
-        val steps = 28
+        val steps = if (wa != null) 44 else 28
         for (i in 0..steps) {
             val x = w * i / steps
             val u = x / w
@@ -123,6 +124,12 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
             // and rocks back and forth (first slosh mode) while it settles.
             y -= lift * (2f * u - 1f)
             y += rock * kotlin.math.cos(u * Math.PI.toFloat())
+            if (wa != null) {
+                // Water: smooth (cosine) blend between the simulated columns.
+                val fx = u * (wa.size - 1); val i0 = fx.toInt().coerceAtMost(wa.size - 2); val t = fx - i0
+                val k = (1f - kotlin.math.cos(t * Math.PI.toFloat())) / 2f
+                y -= (wa[i0] * (1f - k) + wa[i0 + 1] * k) * waterPx
+            }
             if (i == 0) curve.moveTo(x, y) else curve.lineTo(x, y)
         }
     }
@@ -142,12 +149,15 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
 
         // Shape the surface for this frame (only when something moves it — a still orb uses the cached curve).
         val amp = if (streak > 0.01f) wobble * minOf(h * 0.12f, 5f * density) else 0f
-        val lift = tilt * minOf(h * 0.16f, 6f * density)
-        val rock = slosh * minOf(h * 0.1f, 4f * density)
-        val bend = amp >= 0.2f || abs(lift) >= 0.2f || abs(rock) >= 0.2f
-        if (bend || curved) { buildCurve(amp, lift, rock); rebuildBowl() }
+        waterPx = minOf(h * 0.2f, 8f * density)
+        val wa = water
+        var peak = 0f
+        if (wa != null) for (v in wa) peak = maxOf(peak, abs(v))
+        if (peak * waterPx < 0.2f) water = null
+        val bend = amp >= 0.2f || water != null
+        if (bend || curved) { buildCurve(amp); rebuildBowl() }
         curved = bend
-        val top = horizon - sag - abs(lift) - abs(rock)
+        val top = horizon - sag - peak * waterPx
 
         // White glass bowl, misty edge, side shading.
         fill.shader = bowlShader; c.drawPath(bowl, fill)
@@ -185,9 +195,58 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         c.drawRoundRect(r, rad - i, rad - i, rimPaint)
     }
     private var curved = false
+    private var waterPx = 0f
 
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}
     @Deprecated("Deprecated in Java")
     override fun getOpacity() = PixelFormat.TRANSLUCENT
+}
+
+
+/**
+ * A little 1-D water simulation for the Air Glass island: a row of columns that pull toward a
+ * level surface (which leans as you tilt the phone) and push on their neighbours, so a tilt sends
+ * real waves across that bounce off the ends, slosh back and settle — and the total water stays the same.
+ */
+class WaterSurface(private val n: Int = 24) {
+    val heights = FloatArray(n)
+    private val vel = FloatArray(n)
+    private val dev = FloatArray(n)
+    /** The bulk lean of the water (lags behind the phone, overshoots a little). */
+    var lean = 0f
+        private set
+    private var leanV = 0f
+
+    /** Advance by [dt] seconds toward [target] tilt (-1..1). Returns true while anything still moves. */
+    fun step(dt: Float, target: Float): Boolean {
+        var left = dt.coerceAtMost(0.05f)
+        while (left > 1e-5f) {
+            val h = minOf(left, 1f / 240f); left -= h
+            // Heavy, lazy bulk: water takes a moment to follow and swings past a little.
+            leanV += ((target - lean) * 16f - leanV * 2.4f) * h
+            lean += leanV * h
+            var mean = 0f
+            // Work on how far each column is from the level (leaning) surface, so a calm tilted
+            // surface is at rest and the walls at both ends reflect the waves.
+            for (i in 0 until n) dev[i] = heights[i] - lean * (2f * i / (n - 1f) - 1f)
+            for (i in 0 until n) {
+                val l = dev[if (i == 0) 0 else i - 1]
+                val r = dev[if (i == n - 1) n - 1 else i + 1]
+                val lap = l + r - 2f * dev[i]
+                // Pull to the level surface + wave travelling between neighbours + gentle damping.
+                vel[i] += (-dev[i] * 22f + lap * 3600f - vel[i] * 2.6f) * h
+            }
+            for (i in 0 until n) { heights[i] += vel[i] * h; mean += heights[i] }
+            // Water doesn't appear or vanish.
+            mean /= n
+            for (i in 0 until n) heights[i] -= mean
+        }
+        var still = abs(leanV) < 0.004f && abs(target - lean) < 0.004f
+        if (still) for (i in 0 until n) {
+            val goal = lean * (2f * i / (n - 1f) - 1f)
+            if (abs(vel[i]) > 0.01f || abs(heights[i] - goal) > 0.004f) { still = false; break }
+        }
+        return !still
+    }
 }

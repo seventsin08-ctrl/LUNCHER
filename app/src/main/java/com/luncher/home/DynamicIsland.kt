@@ -53,7 +53,11 @@ class IslandActivity(
     /** Tap on the compact island: open the app / activity this belongs to. */
     val open: (() -> Unit)? = null,
     /** Simulated activity from the Island Demo panel (always labelled DEMO). */
-    val demo: Boolean = false
+    val demo: Boolean = false,
+    /** Compact: put the live accessory (e.g. the timer ring) on the left instead of the icon and title. */
+    val ringLeft: Boolean = false,
+    /** Expanded: a progress line runs around the island's edge (0..1 left), like the iPhone timer. */
+    val border: (() -> Float)? = null
 )
 
 /** A function for the island's side bubble: what it shows (at a given size in px) and what a tap does. */
@@ -222,6 +226,20 @@ class DynamicIsland(
             airDrawable.draw(c)
         }
     }.apply { visibility = View.GONE }
+    /** Progress line around the open island's edge (timer). */
+    private val borderPainter by lazy { IslandBorderProgress(act) }
+    private val borderView = object : View(act) {
+        private val again = Runnable { invalidate() }
+        override fun onDraw(c: android.graphics.Canvas) {
+            val f = if (expanded) current()?.border else null
+            if (f == null) return
+            val w = if (visW > 0) minOf(visW, width) else width
+            val h = if (visH > 0) minOf(visH, height) else height
+            val l = (width - w) / 2f
+            borderPainter.draw(c, l, 0f, w.toFloat(), h.toFloat(), minOf(h / 2f, dp(40).toFloat()), f())
+            removeCallbacks(again); postDelayed(again, 250L)
+        }
+    }
     private val compact = LinearLayout(act).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -594,6 +612,7 @@ class DynamicIsland(
         pill.addView(compact, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP))
         pill.addView(expandedView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         pill.addView(toolsRow, FrameLayout.LayoutParams(MATCH_PARENT, dp(36), Gravity.TOP))
+        pill.addView(borderView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         pill.addView(face, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         pill.addView(edge, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(pill, FrameLayout.LayoutParams(dp(120), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
@@ -1170,32 +1189,29 @@ class DynamicIsland(
     /** Tilt the phone left / right and the Air rainbow and glass flow like liquid. */
     var liquidOn = true
         set(v) { field = v; syncLiquid() }
-    private var liqT = 0f; private var liqV = 0f; private var liqTarget = 0f
+    private val water = WaterSurface()
+    private var liqTarget = 0f; private var liqKicked = 0f
     private var liqRunning = false; private var liqLast = 0L; private var liqAttached = false
     private val liqListener: () -> Unit = {
         liqTarget = (Tilt.rawX * 1.7f).coerceIn(-1f, 1f)
-        kickLiquid()
+        // Ignore sensor jitter so a still phone lets the water rest (and the frame loop stop).
+        if (liqRunning || abs(liqTarget - liqKicked) > 0.015f) { liqKicked = liqTarget; kickLiquid() }
     }
     private fun kickLiquid() {
         if (liqRunning) return
         liqRunning = true; liqLast = 0L
         android.view.Choreographer.getInstance().postFrameCallback(liqFrame)
     }
-    /** A soft, slightly bouncy spring: the liquid overshoots a little and sloshes back, every display frame (up to 120 Hz). */
+    /** Runs the water simulation every display frame (up to 120 Hz) until the water is calm. */
     private val liqFrame = object : android.view.Choreographer.FrameCallback {
         override fun doFrame(ns: Long) {
             val dt = if (liqLast == 0L) 0.008f else ((ns - liqLast) / 1e9f).coerceIn(0.001f, 0.05f)
             liqLast = ns
-            liqV += ((liqTarget - liqT) * 55f - liqV * 5.5f) * dt
-            liqT += liqV * dt
-            airDrawable.tilt = liqT
-            airDrawable.slosh = (liqV * 0.22f).coerceIn(-1f, 1f)
+            val moving = water.step(dt, liqTarget)
+            airDrawable.tilt = water.lean
+            airDrawable.water = water.heights
             if (airGlass.isShown) airGlass.invalidate()
-            if (abs(liqV) < 0.003f && abs(liqTarget - liqT) < 0.003f) {
-                liqT = liqTarget; liqV = 0f; airDrawable.tilt = liqT; airDrawable.slosh = 0f
-                if (airGlass.isShown) airGlass.invalidate()
-                liqRunning = false
-            } else android.view.Choreographer.getInstance().postFrameCallback(this)
+            if (moving) android.view.Choreographer.getInstance().postFrameCallback(this) else liqRunning = false
         }
     }
     /** Listen to the motion sensor only while the Air orb is on screen and the feature is on. */
@@ -1564,6 +1580,15 @@ class DynamicIsland(
         trailing.visibility = if (a.trailing == null) View.GONE else View.VISIBLE
         bars.color = a.accent
         bars.visibility = if (a.showBars) View.VISIBLE else View.GONE
+        // Timer look: ring on the left, time on the right, nothing in between.
+        val wantIdx = if (a.ringLeft && a.accessory != null) 0 else compact.childCount - 1
+        if (compact.indexOfChild(accessorySlot) != wantIdx) {
+            compact.removeView(accessorySlot)
+            compact.addView(accessorySlot, wantIdx, LinearLayout.LayoutParams(dp(22), dp(22)).apply {
+                if (wantIdx == 0) marginEnd = dp(6) else marginStart = dp(6) })
+        }
+        icon.visibility = if (a.ringLeft && a.accessory != null) View.GONE else View.VISIBLE
+        if (a.ringLeft && a.accessory != null && a.media == null) label.text = ""
         val acc = a.accessory
         if (acc == null) { accessorySlot.visibility = View.GONE; accessorySlot.removeAllViews(); accessoryFor = null }
         else if (accessoryFor != a.id) {
@@ -2029,8 +2054,8 @@ class DynamicIsland(
         growTo(maxOf(startW, w), maxOf(startH, h))
         pill.invalidateOutline()
         val done = { if (widthSpring?.isRunning != true && heightSpring?.isRunning != true) finishSize(lastW, lastH) }
-        widthSpring = springInt(startW, w) { v -> visW = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
-        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
+        widthSpring = springInt(startW, w) { v -> visW = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate(); if (expanded) borderView.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
+        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate(); if (expanded) borderView.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
     }
 
     /** Current animated shape size (0 = the view's own size). */
@@ -2049,6 +2074,7 @@ class DynamicIsland(
         growTo(w, h)
         pill.invalidateOutline()
         airGlass.invalidate()
+        borderView.invalidate()
     }
 
     /** The small (compact) contents keep the target size, centred, so they never sit in a too-big box. */

@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        233 to listOf(
+            "Liquid Rainbow is now real water: tilting sends waves across that swing past, slosh back and settle",
+            "New iPhone-style Timer: drag the minute ruler, then Start Timer",
+            "Running timer: ring on the left and time on the right; open it for pause, end time, the big countdown and cancel",
+            "An orange line runs around the open island showing the time left"
+        ),
         232 to listOf(
             "Liquid Rainbow: tilt your phone left or right and the Air Glass rainbow flows to that side like liquid",
             "The glass surface leans, overshoots a little and sloshes back before it settles",

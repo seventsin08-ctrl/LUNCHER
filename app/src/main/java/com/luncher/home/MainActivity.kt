@@ -1219,41 +1219,100 @@ class MainActivity : Activity() {
         addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    /** Island Timer panel: quick minutes, or the full dial. */
+    /** Island Timer panel (iPhone style): drag the minute ruler, then Start Timer. */
     private fun timerIslandPanel(ctx: android.app.Activity): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
-        setPadding(dp(4), dp(4), dp(4), dp(6))
-        addView(TextView(ctx).apply {
-            text = "Timer"; setTextColor(Color.WHITE); textSize = 20f
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-        })
-        addView(TextView(ctx).apply {
-            text = "Pick how long — it starts right away"; setTextColor(0x99FFFFFF.toInt()); textSize = 13f
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
-        for (row in listOf(listOf(1, 3, 5, 10), listOf(15, 20, 30, 60))) {
-            val line = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-            for (m in row) {
-                line.addView(TextView(ctx).apply {
-                    text = if (m == 60) "1 h" else "$m min"
-                    gravity = Gravity.CENTER; textSize = 15f; setTextColor(0xFFFF9F0A.toInt())
-                    typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-                    background = Glass.pill(0x33FF9F0A, dp(20).toFloat())
-                    isClickable = true
-                    setOnClickListener {
-                        haptic(it, HapticFeedbackConstants.CONFIRM)
-                        island.collapse()
-                        TimerState.start(this@MainActivity, m)
-                        refreshIslandTimer(); updateInfoIsland(false)
-                    }
-                }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), dp(4), dp(4), dp(4)) })
-            }
-            addView(line, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val prefs = getSharedPreferences("luncher", MODE_PRIVATE)
+        val orange = 0xFFFF9F0A.toInt()
+        var mins = prefs.getInt("timer_last_min", 15).coerceIn(1, 180)
+        val time = TextView(ctx).apply {
+            text = "%d:00".format(mins).let { if (mins < 10) "0$it" else it }
+            setTextColor(orange); textSize = 46f; includeFontPadding = false
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+            fontFeatureSettings = "tnum"
         }
-        addView(TextView(ctx).apply {
-            text = "Custom…"; gravity = Gravity.CENTER; textSize = 15f; setTextColor(Color.WHITE)
-            background = Glass.pill(0x33FFFFFF, dp(20).toFloat()); isClickable = true
-            setOnClickListener { haptic(it); island.collapse(); showTimerPicker(null) }
-        }, LinearLayout.LayoutParams(MATCH_PARENT, dp(42)).apply { setMargins(dp(4), dp(8), dp(4), 0) })
+        fun show(m: Int) {
+            time.text = if (m >= 60) "%d:%02d:00".format(m / 60, m % 60) else "%02d:00".format(m)
+        }
+        show(mins)
+        addView(TimerRulerView(ctx, mins) { m -> mins = m; show(m) }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        val row = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(TextView(ctx).apply {
+            text = "Start Timer"; setTextColor(orange); textSize = 17f; gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = Glass.pill(0x3DFF9F0A, dp(28).toFloat()); isClickable = true
+            setPadding(dp(22), 0, dp(22), 0)
+            setOnClickListener {
+                haptic(it, HapticFeedbackConstants.CONFIRM)
+                prefs.edit().putInt("timer_last_min", mins).apply()
+                island.collapse()
+                TimerState.start(this@MainActivity, mins)
+                refreshIslandTimer(); updateInfoIsland(false)
+            }
+            setOnLongClickListener { haptic(it); island.collapse(); showTimerPicker(null); true }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(54)))
+        row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
+        row.addView(time, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+    }
+
+    /** Running timer in the open island: pause / resume, the time left, when it rings, cancel. */
+    private fun timerRunningPanel(ctx: android.app.Activity): View = LinearLayout(ctx).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(4), dp(10), dp(4), dp(10))
+        val orange = 0xFFFF9F0A.toInt()
+        fun roundBtn(kind: String, bg: Int, fg: Int, onTap: (View) -> Unit) = FrameLayout(ctx).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg) }
+            isClickable = true
+            addView(TimerGlyph(ctx, kind, fg), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            setOnTouchListener { v, e ->
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> Motion.scaleTo(v, 0.88f, Motion.SNAPPY)
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Motion.scaleTo(v, 1f, Motion.BOUNCY)
+                }
+                false
+            }
+            setOnClickListener { haptic(it, HapticFeedbackConstants.CONFIRM); onTap(it) }
+        }
+        val pauseBtn = roundBtn("pause", 0xFF333336.toInt(), Color.WHITE) {
+            if (TimerState.paused) TimerState.resume(this@MainActivity) else TimerState.pause(this@MainActivity)
+            refreshIslandTimer()
+        }
+        val centre = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val ringRow = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val ends = TextView(ctx).apply { setTextColor(0x99FFFFFF.toInt()); textSize = 14f; fontFeatureSettings = "tnum" }
+        ringRow.addView(TimerGlyph(ctx, "bell", 0x99FFFFFF.toInt()), LinearLayout.LayoutParams(dp(16), dp(16)).apply { marginEnd = dp(3) })
+        ringRow.addView(ends)
+        val big = TextView(ctx).apply {
+            setTextColor(Color.WHITE); textSize = 46f; includeFontPadding = false
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); fontFeatureSettings = "tnum"
+        }
+        val sub = TextView(ctx).apply { setTextColor(0x99FFFFFF.toInt()); textSize = 15f }
+        centre.addView(ringRow); centre.addView(big); centre.addView(sub)
+        val cancel = roundBtn("close", 0xFF5C1A17.toInt(), 0xFFFF453A.toInt()) {
+            island.collapse(); TimerState.cancel(this@MainActivity); refreshIslandTimer(); updateInfoIsland(false)
+        }
+        addView(pauseBtn, LinearLayout.LayoutParams(dp(58), dp(58)))
+        addView(centre, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addView(cancel, LinearLayout.LayoutParams(dp(58), dp(58)))
+        val fmt = java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT)
+        val tick = object : Runnable {
+            override fun run() {
+                val paused = TimerState.paused
+                val left = if (paused) TimerState.pausedLeft else TimerState.remaining
+                big.text = TimerState.format(left)
+                sub.text = if (paused) "Paused" else "Timer"
+                ends.text = fmt.format(java.util.Date(System.currentTimeMillis() + left))
+                ringRow.alpha = if (paused) 0.4f else 1f
+                (pauseBtn.getChildAt(0) as TimerGlyph).apply { val k = if (paused) "play" else "pause"; if (kind != k) { kind = k; invalidate() } }
+                if (isAttachedToWindow) postDelayed(this, 250L)
+            }
+        }
+        addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { post(tick) }
+            override fun onViewDetachedFromWindow(v: View) { removeCallbacks(tick) }
+        })
+        tick.run()
     }
 
     /** The tap strip at the camera (above the status bar) that opens the island tools. */
@@ -7323,7 +7382,9 @@ class MainActivity : Activity() {
                 if (paused) listOf("Resume" to { TimerState.resume(this) }, "Restart" to { TimerState.restart(this) }, "Cancel" to { TimerState.cancel(this) })
                 else listOf("Pause" to { TimerState.pause(this) }, "+1 min" to {
                     TimerState.start(this, ((TimerState.remaining / 60000L).toInt() + 1).coerceAtLeast(1)) }, "Cancel" to { TimerState.cancel(this) }),
-                accessory = ring, open = { showTimerPopup() }))
+                accessory = ring, open = { showTimerPopup() }, custom = { timerRunningPanel(it) }, ringLeft = true,
+                border = { val total = TimerState.total
+                    if (total <= 0) 0f else (if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining).toFloat() / total }))
         } else {
             island.remove("timer")
             val ranOut = TimerState.endAt in 1..System.currentTimeMillis()
