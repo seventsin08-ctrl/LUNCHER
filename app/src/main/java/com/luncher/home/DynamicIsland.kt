@@ -1358,7 +1358,10 @@ class DynamicIsland(
         expandedView.addView(head)
         // Live lyrics (when the song is in the lyrics library).
         val lyr = if (Lyrics.enabled) LyricsView(act, big = true).also {
-            it.clear("♪"); it.visibility = View.GONE
+            it.clear("♪")
+            // Lyrics already known: show their space from the start, so the island opens once at its
+            // final size instead of opening and then growing again a moment later.
+            it.visibility = if (Lyrics.cached(a.title, a.subtitle) != null) View.VISIBLE else View.GONE
             // Safety: if the lyrics ever change height, re-fit the open island so the buttons never get cut.
             it.addOnLayoutChangeListener { _, _, t, _, b, _, ot, _, ob -> if (b - t != ob - ot && expanded) pill.post { relayoutExpanded() } }
             expandedView.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
@@ -1542,7 +1545,13 @@ class DynamicIsland(
     }
 
     /** iPhone 17 Pro Max proportions: a little inset from both edges, never wider than ~372dp. */
-    private fun expandedW() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372))
+    private fun expandedW() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372)).also { w ->
+        // The contents are laid out once at the final width and revealed as the island grows, so
+        // nothing re-wraps or re-ellipsizes on every frame (that was a big part of the stutter).
+        (expandedView.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            if (lp.width != w) { lp.width = w; lp.gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL; expandedView.layoutParams = lp }
+        }
+    }
 
     fun collapse(animate: Boolean = true) {
         if (!expanded) return
@@ -1586,11 +1595,22 @@ class DynamicIsland(
         val lp = pill.layoutParams as FrameLayout.LayoutParams
         val startW = if (pill.width > 0) pill.width else lp.width
         val startH = if (pill.height > 0) pill.height else lp.height
-        if (!toolsMode) (pill.background as? GradientDrawable)?.cornerRadius = radius
+        val bg = pill.background as? GradientDrawable
+        val startR = bg?.cornerRadius ?: radius
         reportZone(h)
         if (Motion.scale <= 0f) {
+            if (!toolsMode) bg?.cornerRadius = radius
             lp.width = w; lp.height = h; pill.layoutParams = lp; return
         }
+        // Already heading there: don't restart (restarting mid-way is what made it slow down, then rush).
+        val ws = widthSpring; val hs = heightSpring
+        if (ws != null && hs != null && ws.isRunning && hs.isRunning) {
+            if (lastW == w && lastH == h) return
+            lastW = w; lastH = h; radiusTo = radius
+            ws.animateToFinalPosition(w.toFloat()); hs.animateToFinalPosition(h.toFloat())   // keeps its speed
+            return
+        }
+        lastW = w; lastH = h; radiusFrom = startR; radiusTo = radius; hFrom = startH
         widthSpring?.cancel(); heightSpring?.cancel()
         // Smoother morphing (iPhone feature 6): a big change in width gives a soft, gooey squash
         // that springs back, so the island feels like liquid instead of a resizing box.
@@ -1601,9 +1621,23 @@ class DynamicIsland(
             pill.scaleY = sizeScale * k
             Motion.spring(pill, DynamicAnimation.SCALE_Y, sizeScale, Motion.BOUNCY)
         }
-        widthSpring = springInt(startW, w) { v -> lp.width = v; pill.layoutParams = lp }
-        heightSpring = springInt(startH, h) { v -> lp.height = v; pill.layoutParams = lp }
+        widthSpring = springInt(startW, w) { v -> lp.width = v; pill.requestLayout() }
+        heightSpring = springInt(startH, h) { v ->
+            lp.height = v; pill.requestLayout()
+            // The corners follow the size smoothly instead of jumping at the start.
+            if (!toolsMode) {
+                val span = (lastH - hFrom).toFloat()
+                val f = if (abs(span) < 1f) 1f else ((v - hFrom) / span).coerceIn(0f, 1f)
+                bg?.cornerRadius = radiusFrom + (radiusTo - radiusFrom) * f
+            }
+        }
+        heightSpring?.addEndListener { _, _, _, _ -> if (!toolsMode) bg?.cornerRadius = radiusTo }
     }
+    private var lastW = 0
+    private var lastH = 0
+    private var hFrom = 0
+    private var radiusFrom = 0f
+    private var radiusTo = 0f
 
     var morphOn = true
 
@@ -1611,9 +1645,9 @@ class DynamicIsland(
         val holder = FloatValueHolder(from.toFloat())
         return SpringAnimation(holder).apply {
             spring = SpringForce(to.toFloat()).apply {
-                // Softer, nearly bounce-free morph so growing/shrinking feels fluid.
-                stiffness = (340f / (Motion.scale * Motion.scale)).coerceIn(30f, 10000f)
-                dampingRatio = 0.84f
+                // Quick and fluid like the iPhone (120 Hz feel): firm, almost no bounce, no slow tail.
+                stiffness = (560f / (Motion.scale * Motion.scale)).coerceIn(30f, 10000f)
+                dampingRatio = 0.88f
             }
             setMinimumVisibleChange(1f)
             addUpdateListener { _, value, _ -> apply(value.toInt()) }
