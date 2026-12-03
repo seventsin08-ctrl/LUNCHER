@@ -21,6 +21,8 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        228 to listOf("⚡ Island polish for 120 Hz: the glass is cached so frames don't stutter, and the island dips under your finger the instant you touch it",
+            "〰️ When a notification pops in, the rainbow line ripples like a plucked string"),
         227 to listOf("🎨 Air Glass takes the colour of the song that's playing, and changes smoothly with each song",
             "🌈 With lyrics in the small island, the rainbow line fades away and lights up the lyric text instead",
             "🫧 The open island (music player and more) keeps the Air Glass look, so small → big is one smooth morph"),

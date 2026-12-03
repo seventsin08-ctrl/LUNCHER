@@ -559,7 +559,13 @@ class DynamicIsland(
                     tapTimes.clear(); buzz(); collapse(false); hide(); return@setOnTouchListener true
                 }
             }
+            // Instant press feedback (like iOS): the island dips under your finger and springs back.
+            if (e.actionMasked == MotionEvent.ACTION_DOWN && !expanded && !dragging && !windowDragging && !toolsMode)
+                Motion.scaleTo(pill, sizeScale * 0.94f, Motion.SNAPPY)
             if (windowDragging) windowDrag(e) else if (dragging) drag(e) else detector.onTouchEvent(e)
+            if ((e.actionMasked == MotionEvent.ACTION_UP || e.actionMasked == MotionEvent.ACTION_CANCEL) &&
+                !expanded && !dragging && !windowDragging && !toolsMode)
+                Motion.scaleTo(pill, sizeScale, Motion.BOUNCY)
             true
         }
     }
@@ -807,7 +813,7 @@ class DynamicIsland(
         transientIds += a.id
         putLocal(a)
         // Air Glass: the rainbow sweeps across as the island turns into the notification.
-        if (style == "air" && !expanded && airGlass.visibility == View.VISIBLE) { stopDrift(); shimmer() }
+        if (style == "air" && airGlass.visibility == View.VISIBLE) vibrateRainbow()
         val ms = if (popupMs > 0) popupMs else millis
         pill.postDelayed({ if (activities[a.id] === a) removeLocal(a.id) }, ms)
     }
@@ -958,6 +964,33 @@ class DynamicIsland(
     }
     private var searching = false
     private var shimmering = false
+    /** Notification pop: the rainbow line ripples like a plucked string, then settles. */
+    private var wobbleAnim: android.animation.ValueAnimator? = null
+    private fun vibrateRainbow() {
+        if (Motion.scale <= 0f) return
+        wobbleAnim?.cancel()
+        val shown = airDrawable.streak
+        if (shown < 1f) airDrawable.streak = 1f   // lyrics mode: the line flashes back for the ripple
+        wobbleAnim = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = (950 * Motion.scale).toLong()
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                val p = it.animatedValue as Float
+                airDrawable.wobble = (1f - p) * (1f - p)
+                airDrawable.wobbleT = p * 42f
+                if (lyricGlow) airDrawable.streak = if (p < 0.75f) 1f else (1f - p) * 4f
+                airGlass.invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    airDrawable.wobble = 0f
+                    if (lyricGlow) airDrawable.streak = 0f
+                    airGlass.invalidate()
+                }
+            })
+            start()
+        }
+    }
     /** The rainbow line drifts slowly back and forth (and breathes) while the Air orb is showing. */
     private var drift: android.animation.ValueAnimator? = null
     private fun startDrift() {
