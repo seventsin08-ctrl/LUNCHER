@@ -759,6 +759,14 @@ class Settings(ctx: Context) {
     var duoEditable: Boolean
         get() = p.getBoolean("s_duo_edit", true)
         set(v) = put("s_duo_edit", v)
+    /** Duo page: iPhone status bar (signal, data, Wi-Fi, volume, battery) instead of the battery ring. */
+    var duoAppleBar: Boolean
+        get() = p.getBoolean("s_duo_applebar", true)
+        set(v) = put("s_duo_applebar", v)
+    /** Duo page: Apple-style animations (page arrival, keyboard, dock). */
+    var duoAnimations: Boolean
+        get() = p.getBoolean("s_duo_anim", true)
+        set(v) = put("s_duo_anim", v)
 
     /** 202: Simple Mode used to switch the island off too. Bring it back and put Duo/StandBy in Simple Mode instead. */
     fun migrateSimple202() {

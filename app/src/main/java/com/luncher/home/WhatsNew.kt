@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        206 to listOf("📶 iPhone Duo now has the real iPhone status bar: the time on the left, and on the right your actual signal bars, 5G / LTE, Wi-Fi, a speaker with your volume, and the iPhone battery pill (number inside, green ⚡ when charging, red when low)",
+            "✨ Apple-style animations: the Duo page fades up piece by piece, the dock slides in from the edge, and the sideways keyboard rises key by key",
+            "⌨️ Keys pop when tapped, search results fade in, and the dock lifts when Search opens",
+            "⚙️ Both can be turned off in Settings → iPhone Duo"),
         205 to listOf("🏝 Much smoother Dynamic Island: it no longer re-lays out the whole screen on every frame while it grows or shrinks — the view resizes once, and the shape morphs on the graphics thread (true 120 Hz)",
             "🏝 The small island contents stay centred at their real size while it morphs, so nothing jumps at the end"),
         204 to listOf("👆 Tap the Dynamic Island three times fast to hide it completely, touch area too, so it's never in the way of a search bar (Pinterest…). It comes back on the Home Screen or after 30 minutes. Switch: Settings › Dynamic Island › Triple-tap to Hide",

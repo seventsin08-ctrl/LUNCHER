@@ -7261,6 +7261,8 @@ class MainActivity : Activity() {
             live = { if (::island.isInitialized && settings.island && settings.duoIsland) island.liveList() else emptyList() }
             islandOn = { settings.island && settings.duoIsland }
             editable = { settings.duoEditable }
+            appleBar = { settings.duoAppleBar }
+            animated = { settings.duoAnimations }
             searchApps = { allApps }
             onEditHome = { hide(immediate = true); tilt.dismissed = true; enterEditMode() }
         }

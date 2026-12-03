@@ -76,19 +76,36 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         val page = FrameLayout(act).apply { rotation = turn; clipChildren = false }
         land = page
 
-        // ---- iPhone Duo status: time over a round battery ring at the top-right corner (tap = Controls).
-        val status = LinearLayout(act).apply {
-            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openControls(false) }
+        edge.clear(); appleStatus = null; batteryRing = null; dockView = null; searchBtn = null
+        if (appleBar?.invoke() != false) {
+            // ---- iPhone status bar, sideways: the time on the left, signal / data / Wi-Fi / volume / battery on the right.
+            page.addView(android.widget.TextClock(act).apply {
+                format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 14f; setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL
+                setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openControls(false) }
+            }, at(g.side + dp(6), 0, dp(90), g.top))
+            val st = AppleStatus(act).apply {
+                refresh(this@LandscapeHome.battery?.invoke() ?: 0, this@LandscapeHome.charging?.invoke() == true)
+                setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openControls(false) }
+            }
+            appleStatus = st
+            page.addView(st, at(W - g.side - dp(150), 0, dp(150), g.top))
+            edge += st
+        } else {
+            // ---- iPhone Duo status: time over a round battery ring at the top-right corner (tap = Controls).
+            val status = LinearLayout(act).apply {
+                orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openControls(false) }
+            }
+            status.addView(android.widget.TextClock(act).apply {
+                format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 11f; setTextColor(Color.WHITE)
+                typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER
+            })
+            status.addView(BatteryRing(act).also { batteryRing = it; it.set(battery?.invoke() ?: 0, charging?.invoke() == true) },
+                LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(3) })
+            page.addView(status, at(W - g.side - dp(44), dp(4), dp(44), dp(52)))
+            edge += status
         }
-        status.addView(android.widget.TextClock(act).apply {
-            format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 11f; setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER
-        })
-        status.addView(BatteryRing(act).also { batteryRing = it; it.set(battery?.invoke() ?: 0, charging?.invoke() == true) },
-            LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(3) })
-        page.addView(status, at(W - g.side - dp(44), dp(4), dp(44), dp(52)))
-        edge.clear(); edge += status
 
         // ---- The hinge: just a soft shadow down the middle (no drawn line), like the fold of iPhone Duo.
         page.addView(View(act).apply {
@@ -154,9 +171,9 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             for (a in fit) dockCol.addView(icon(a, false, size = 46), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, dp(5), 0, dp(5)) })
             val dockH = (fit.size * dp(56) + dp(16)).coerceAtMost(room)
             page.addView(dockCol, at(g.dockLeft, g.top + dp(28) + (room - dockH) / 2, g.dockW, dockH))
-            edge += dockCol
+            edge += dockCol; dockView = dockCol
         }
-        page.addView(TextView(act).also { edge += it }.apply {
+        page.addView(TextView(act).also { edge += it; searchBtn = it }.apply {
             text = "⌕"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = Glass.panel(act, 22f)
             setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openSearch() }
@@ -192,6 +209,14 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     /** The right edge (dock, Search, battery/time) stays sharp and on top even while Search is open. */
     private val edge = ArrayList<View>()
     private var batteryRing: BatteryRing? = null
+    private var appleStatus: AppleStatus? = null
+    private var dockView: View? = null
+    private var searchBtn: View? = null
+    /** Settings: the iPhone status bar on this page, and the Apple-style animations. */
+    var appleBar: (() -> Boolean)? = null
+    var animated: (() -> Boolean)? = null
+    private fun anim() = animated?.invoke() != false
+    private val spring = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
     private var popup: View? = null
     private var popupKind = ""
     private var lastSig: String? = null
@@ -200,6 +225,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     private val tick = object : Runnable {
         override fun run() {
             renderIsland(); renderMini(); batteryRing?.set(battery?.invoke() ?: 0, charging?.invoke() == true)
+            appleStatus?.refresh(battery?.invoke() ?: 0, charging?.invoke() == true)
             land?.postDelayed(this, 1000)
         }
     }
@@ -485,6 +511,15 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         for (v in edge) v.translationZ = if (on) dp(16).toFloat() else 0f
     }
 
+    /** The side dock and Search button answer with a small lift when Search opens. */
+    private fun pulseEdge() {
+        listOfNotNull(dockView, searchBtn).forEachIndexed { i, v ->
+            v.animate().cancel()
+            v.animate().scaleX(1.06f).scaleY(1.06f).translationX(-dp(4).toFloat()).setStartDelay(i * 40L).setDuration(140).setInterpolator(spring)
+                .withEndAction { v.animate().scaleX(1f).scaleY(1f).translationX(0f).setStartDelay(0).setDuration(260).setInterpolator(spring).start() }.start()
+        }
+    }
+
     private fun closePopup(immediate: Boolean = false) {
         blurBehind(false)
         val p = popup ?: return
@@ -671,8 +706,13 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             results.removeAllViews()
             val hits = if (q.isEmpty()) all.take(8) else all.filter { it.label.contains(q, true) }
                 .sortedBy { if (it.label.startsWith(q, true)) 0 else 1 }.take(12)
-            for (a in hits) results.addView(icon(a, true, size = 46).also { v ->
+            for ((i, a) in hits.withIndex()) results.addView(icon(a, true, size = 46).also { v ->
                 v.setOnClickListener { closePopup(true); onLaunch?.invoke(a, v) }
+                if (anim()) {
+                    v.alpha = 0f; v.translationY = dp(10).toFloat(); v.scaleX = 0.88f; v.scaleY = 0.88f
+                    v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(i * 22L)
+                        .setDuration((240 * Motion.scale).toLong()).setInterpolator(spring).start()
+                }
             }, LinearLayout.LayoutParams(dp(76), dp(80)))
             if (q.isNotEmpty()) results.addView(TextView(act).apply {
                 text = "🌐  Search the web\nfor “$q”"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
@@ -692,7 +732,11 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         fun key(t: String, wMul: Float = 1f, fn: () -> Unit) = TextView(act).apply {
             text = t; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
             background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0xFF3A3A3E.toInt()) }
-            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); fn(); refresh() }
+            setOnClickListener { v ->
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); fn(); refresh()
+                if (anim()) { v.animate().cancel(); v.scaleX = 1.12f; v.scaleY = 1.12f
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(160).setInterpolator(spring).start() }
+            }
             layoutParams = LinearLayout.LayoutParams((kw * wMul).toInt() - dp(5), dp(36)).apply { setMargins(dp(2), dp(2), dp(3), dp(3)) }
         }
         for (row in listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) {
@@ -710,6 +754,22 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         refresh()
         showPopup("search", box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply { topMargin = dp(6) }, dim = true)
         blurBehind(true)
+        if (anim()) {
+            // Apple-style: the field drops in, results fade up, then the keyboard rises row by row, key by key.
+            box.scaleX = 1f; box.scaleY = 1f; box.animate().cancel()
+            fun rise(v: View, delay: Long, dy: Float, scale: Float = 1f) {
+                v.alpha = 0f; v.translationY = dy; v.scaleX = scale; v.scaleY = scale
+                v.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setStartDelay(delay)
+                    .setDuration((300 * Motion.scale).toLong()).setInterpolator(spring).start()
+            }
+            rise(field, 0, -dp(14).toFloat(), 0.94f)
+            rise(scroller, 60, dp(10).toFloat())
+            for (ri in 0 until keys.childCount) {
+                val row = keys.getChildAt(ri) as? ViewGroup ?: continue
+                for (ci in 0 until row.childCount) rise(row.getChildAt(ci), 110L + ri * 45L + ci * 14L, dp(18).toFloat(), 0.82f)
+            }
+            pulseEdge()
+        }
     }
 
     /** Duo-style battery: a thin ring that fills with the level, the number (or ⚡) inside. */
@@ -992,6 +1052,20 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         land?.let { v ->
             v.rotation = turn * 0.72f; v.scaleX = 0.9f; v.scaleY = 0.9f
             v.animate().rotation(turn).scaleX(1f).scaleY(1f).setDuration((420 * Motion.scale).toLong()).setInterpolator(ease).start()
+            // Apple-style arrival: widgets and apps fade up one after another, the dock slides in from the edge.
+            if (anim() && v is ViewGroup) {
+                var n = 0
+                for (i in 0 until v.childCount) {
+                    val c = v.getChildAt(i)
+                    if (c === islandPill) continue
+                    val fromEdge = c === dockView || c === searchBtn
+                    c.alpha = 0f
+                    if (fromEdge) c.translationX = dp(56).toFloat() else { c.translationY = dp(16).toFloat(); c.scaleX = 0.94f; c.scaleY = 0.94f }
+                    c.animate().alpha(1f).translationX(0f).translationY(0f).scaleX(1f).scaleY(1f)
+                        .setStartDelay(120L + (if (fromEdge) 180L else n++ * 35L))
+                        .setDuration((380 * Motion.scale).toLong()).setInterpolator(spring).start()
+                }
+            }
         }
     }
 
@@ -1002,7 +1076,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     override fun onHidden() {
         slideshow = null
-        land?.removeCallbacks(tick); popup = null; popupKind = ""; islandPill = null; batteryRing = null; slots.clear(); editing = false; doneBar = null; wiggles.forEach { it.cancel() }; wiggles.clear()
+        land?.removeCallbacks(tick); popup = null; popupKind = ""; islandPill = null; batteryRing = null; appleStatus = null; dockView = null; searchBtn = null; slots.clear(); editing = false; doneBar = null; wiggles.forEach { it.cancel() }; wiggles.clear()
         folderLayer = null; pageLayer = null
         onChrome?.invoke(true)
         for ((v, vis) in hiddenUnder) v.visibility = vis

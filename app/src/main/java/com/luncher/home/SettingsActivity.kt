@@ -164,6 +164,8 @@ class SettingsActivity : Activity() {
             toggle(duo, "Island on the Duo page", "Music, timers and charging live at the top; tap for the player", s.duoIsland) { s.duoIsland = it }
             toggle(duo, "Volume buttons open Controls", "Volume, mute, Ring / Vibrate / Silent and flashlight while sideways", s.duoVolumeKeys) { s.duoVolumeKeys = it }
             toggle(duo, "Edit Duo widgets", "Long-press a Duo widget to change it", s.duoEditable) { s.duoEditable = it }
+            toggle(duo, "iPhone Status Bar", "Signal, data, Wi-Fi, volume and battery like iPhone", s.duoAppleBar) { s.duoAppleBar = it }
+            toggle(duo, "Duo Animations", "Page, keyboard and dock animate in", s.duoAnimations) { s.duoAnimations = it }
             button(duo, "Reset Duo widgets", 0xFF0A84FF.toInt()) {
                 listOf("big", "mini", "w1", "w2").forEach { k -> s.setDuoSlot(k, mapOf("big" to "photos", "mini" to "auto", "w1" to "weather", "w2" to "calendar")[k]!!) }
                 android.widget.Toast.makeText(this, "Duo widgets reset", android.widget.Toast.LENGTH_SHORT).show()
