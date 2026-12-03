@@ -76,17 +76,18 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         val page = FrameLayout(act).apply { rotation = turn; clipChildren = false }
         land = page
 
-        // ---- Status strip (the real bars hide while this page shows): time left, battery right.
-        page.addView(android.widget.TextClock(act).apply {
-            format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 14f; setTextColor(Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL
-        }, at(g.side + dp(6), 0, dp(80), g.top))
-        val lvl = battery?.invoke() ?: 0
-        page.addView(TextView(act).apply {
-            text = (if (charging?.invoke() == true) "⚡ " else "") + "$lvl%"
-            textSize = 13f; setTextColor(if (lvl <= 20 && charging?.invoke() != true) 0xFFFF453A.toInt() else Color.WHITE)
-            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL or Gravity.END
-        }, at(W - g.side - dp(96), 0, dp(90), g.top))
+        // ---- iPhone Duo status: time over a round battery ring at the top-right corner (tap = Controls).
+        val status = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openControls(false) }
+        }
+        status.addView(android.widget.TextClock(act).apply {
+            format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 11f; setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER
+        })
+        status.addView(BatteryRing(act).also { batteryRing = it; it.set(battery?.invoke() ?: 0, charging?.invoke() == true) },
+            LinearLayout.LayoutParams(dp(28), dp(28)).apply { topMargin = dp(3) })
+        page.addView(status, at(W - g.side - dp(44), dp(4), dp(44), dp(52)))
 
         // ---- The hinge: a soft crease down the middle, like the fold of iPhone Duo.
         page.addView(View(act).apply {
@@ -111,8 +112,11 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         page.addView(clockCol, at(g.clockLeft, g.top + dp(4), g.clockW, WRAP_CONTENT))
-        val ringH = minOf(g.clockW / 2, dp(78))
-        page.addView(rings(), at(g.clockLeft, g.top + g.contentH - ringH, minOf(g.clockW, ringH * 2), ringH))
+        val cardH = minOf(dp(112), g.contentH / 2)
+        val holder = FrameLayout(act)
+        miniHolder = holder
+        page.addView(holder, at(g.clockLeft, g.top + g.contentH - cardH, g.clockW, cardH))
+        renderMini(force = true)
 
         // ---- Right half: two widgets on top.
         page.addView(weatherWidget(), at(g.rightLeft, g.top, g.widgetW, g.widgetH))
@@ -147,19 +151,397 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
                 setPadding(dp(8), dp(8), dp(8), dp(8))
                 background = Glass.panel(act, 26f)
             }
-            for (a in shownDock) dockCol.addView(icon(a, false, size = 46), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, dp(5), 0, dp(5)) })
-            val dockH = (shownDock.size * dp(56) + dp(16)).coerceAtMost(g.contentH - dp(52))
-            page.addView(dockCol, at(g.dockLeft, g.top + (g.contentH - dp(52) - dockH) / 2, g.dockW, dockH))
+            val room = g.contentH - dp(52) - dp(28)   // under the status ring, above Search
+            val fit = shownDock.take(((room - dp(16)) / dp(56)).coerceAtLeast(1))
+            for (a in fit) dockCol.addView(icon(a, false, size = 46), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, dp(5), 0, dp(5)) })
+            val dockH = (fit.size * dp(56) + dp(16)).coerceAtMost(room)
+            page.addView(dockCol, at(g.dockLeft, g.top + dp(28) + (room - dockH) / 2, g.dockW, dockH))
         }
         page.addView(TextView(act).apply {
             text = "⌕"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
             background = Glass.panel(act, 22f)
-            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); onSearch?.invoke() }
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openSearch() }
         }, at(if (g.dockW > 0) g.dockLeft + (g.dockW - dp(44)) / 2 else W - g.side - dp(44),
             g.top + g.contentH - dp(44), dp(44), dp(44)))
 
+        // ---- The Dynamic Island, on top of the Duo page (music, timers, charging… live).
+        val pill = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(8), 0, dp(10), 0); minimumWidth = dp(96)
+            background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(15).toFloat() }
+            elevation = dp(4).toFloat()
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); openIsland() }
+        }
+        islandPill = pill; lastSig = null
+        page.addView(pill, FrameLayout.LayoutParams(WRAP_CONTENT, dp(30), Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(2) })
+        renderIsland()
+
         // A W×H box turned 90° fills the portrait window exactly.
         l.addView(page, FrameLayout.LayoutParams(W, H, Gravity.CENTER))
+    }
+
+    // ================================================================ iPhone Duo live parts
+    /** Live island activities (music first). */
+    var live: (() -> List<IslandActivity>)? = null
+    /** Every app, for the Duo search. */
+    var searchApps: (() -> List<AppInfo>)? = null
+    private var islandPill: LinearLayout? = null
+    private var miniHolder: FrameLayout? = null
+    private var batteryRing: BatteryRing? = null
+    private var popup: View? = null
+    private var popupKind = ""
+    private var lastSig: String? = null
+    private var miniSig: String? = null
+    private var volSeek: android.widget.SeekBar? = null
+    private val audio get() = act.getSystemService(android.media.AudioManager::class.java)
+    private val tick = object : Runnable {
+        override fun run() {
+            renderIsland(); renderMini(); batteryRing?.set(battery?.invoke() ?: 0, charging?.invoke() == true)
+            land?.postDelayed(this, 1000)
+        }
+    }
+    private val autoClose = Runnable { if (popupKind == "controls-auto") closePopup() }
+
+    private fun current() = live?.invoke()?.firstOrNull()
+    private fun iconView(a: IslandActivity, size: Int): View = ImageView(act).apply {
+        val bmp = a.media?.appIcon ?: a.icon
+        if (bmp != null) setImageBitmap(bmp) else { setImageResource(a.iconRes); if (a.iconTint != 0) setColorFilter(a.iconTint) }
+        scaleType = ImageView.ScaleType.CENTER_CROP
+        background = GradientDrawable().apply { cornerRadius = dp(size / 4).toFloat(); setColor(0x22FFFFFF) }
+        clipToOutline = true
+        layoutParams = LinearLayout.LayoutParams(dp(size), dp(size))
+    }
+
+    /** Redraw the small island when what it shows changes. */
+    private fun renderIsland() {
+        val pill = islandPill ?: return
+        val a = current()
+        val sig = a?.let { "${it.id}|${it.title}|${it.subtitle}|${it.trailing}|${it.media?.playing?.invoke()}" } ?: ""
+        if (sig == lastSig) return
+        lastSig = sig
+        pill.removeAllViews()
+        if (a == null) return
+        pill.addView(iconView(a, 20))
+        pill.addView(TextView(act).apply {
+            text = a.title.ifBlank { a.subtitle }; textSize = 12f; setTextColor(Color.WHITE); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END; maxWidth = dp(160)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(8) })
+        if (a.media?.playing?.invoke() == true || (a.media == null && a.showBars))
+            pill.addView(BarsView(act).apply { color = a.accent }, LinearLayout.LayoutParams(dp(18), dp(14)).apply { marginStart = dp(10) })
+        else a.trailing?.takeIf { it.isNotBlank() }?.let { t ->
+            pill.addView(TextView(act).apply { text = t; textSize = 12f; setTextColor(a.accent); typeface = Typeface.DEFAULT_BOLD },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
+        }
+        Motion.scaleTo(pill, 1.06f, Motion.SNAPPY); pill.postDelayed({ Motion.scaleTo(pill, 1f, Motion.BOUNCY) }, 120)
+    }
+
+    /** Left-half card under the clock: Duo's red Music widget while something plays, else Steps. */
+    private fun renderMini(force: Boolean = false) {
+        val h = miniHolder ?: return
+        val a = live?.invoke()?.firstOrNull { it.media != null }
+        val m = a?.media
+        val sig = if (a != null) "m|${a.title}|${a.subtitle}|${m?.playing?.invoke()}" else "s|${InfoData.stepsToday}"
+        if (!force && sig == miniSig) return
+        miniSig = sig
+        h.removeAllViews()
+        val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), dp(10), dp(12), dp(10)) }
+        if (a != null && m != null) {
+            box.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xFFF2405A.toInt(), 0xFFC81E3C.toInt())).apply { cornerRadius = dp(22).toFloat() }
+            val top = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            top.addView(iconView(a, 30))
+            top.addView(TextView(act).apply {
+                text = if (m.playing()) "NOW PLAYING" else "RECENTLY PLAYED"; textSize = 8.5f; setTextColor(0xE6FFFFFF.toInt())
+                typeface = Typeface.DEFAULT_BOLD; maxLines = 2
+            }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(8) })
+            box.addView(top)
+            box.addView(TextView(act).apply { text = a.title; textSize = 13f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+            box.addView(TextView(act).apply { text = a.subtitle; textSize = 11f; setTextColor(0xCCFFFFFF.toInt()); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END })
+            box.addView(TextView(act).apply {
+                text = if (m.playing()) "❚❚  Pause" else "▶  Play"; textSize = 11f; setTextColor(0xFFC81E3C.toInt()); typeface = Typeface.DEFAULT_BOLD
+                gravity = Gravity.CENTER; setPadding(dp(10), dp(3), dp(10), dp(3))
+                background = GradientDrawable().apply { cornerRadius = dp(12).toFloat(); setColor(Color.WHITE) }
+                setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); m.onPlayPause(); v.postDelayed({ renderMini(true) }, 300) }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+            box.setOnClickListener { openIsland() }
+        } else {
+            box.background = material(22)
+            val steps = InfoData.stepsToday
+            box.addView(TextView(act).apply { text = "👟 Steps"; textSize = 11f; setTextColor(0xFF30D158.toInt()); typeface = Typeface.DEFAULT_BOLD })
+            box.addView(TextView(act).apply {
+                text = if (steps < 0) "—" else String.format(java.util.Locale.getDefault(), "%,d", steps)
+                textSize = 24f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+            })
+            box.addView(TextView(act).apply {
+                text = if (steps < 0) "Allow Physical activity" else String.format(java.util.Locale.getDefault(), "of %,d", InfoViews.STEP_GOAL)
+                textSize = 10f; setTextColor(0x99FFFFFF.toInt())
+            })
+        }
+        h.addView(box, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+    }
+
+    // ---------------------------------------------------------------- popups (one at a time)
+    private fun showPopup(kind: String, v: View, lp: FrameLayout.LayoutParams, dim: Boolean = false) {
+        val page = land as? FrameLayout ?: return
+        closePopup(immediate = true)
+        val layer = FrameLayout(act).apply {
+            isClickable = true; setOnClickListener { closePopup() }
+            if (dim) setBackgroundColor(0x99000000.toInt())
+        }
+        v.isClickable = true
+        layer.addView(v, lp)
+        page.addView(layer, FrameLayout.LayoutParams(W, H))
+        popup = layer; popupKind = kind
+        layer.alpha = 0f; layer.animate().alpha(1f).setDuration(160).start()
+        v.pivotX = (lp.width.takeIf { it > 0 } ?: dp(300)) / 2f; v.pivotY = 0f
+        v.scaleX = 0.7f; v.scaleY = 0.7f
+        v.animate().scaleX(1f).scaleY(1f).setDuration((320 * Motion.scale).toLong()).setInterpolator(ease).start()
+    }
+
+    private fun closePopup(immediate: Boolean = false) {
+        val p = popup ?: return
+        popup = null; popupKind = ""; volSeek = null
+        land?.removeCallbacks(autoClose)
+        if (immediate) { (p.parent as? ViewGroup)?.removeView(p); return }
+        p.animate().alpha(0f).setDuration(150).withEndAction { (p.parent as? ViewGroup)?.removeView(p) }.start()
+    }
+
+    /** Tap the island: the activity big (music player with controls), or Controls when nothing is live. */
+    private fun openIsland() {
+        val a = current() ?: run { openControls(false); return }
+        val w = minOf(dp(380), W / 2)
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(16), dp(20), dp(16))
+            background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(36).toFloat() }
+        }
+        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        head.addView(iconView(a, 52))
+        val texts = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(act).apply { text = a.title; textSize = 16f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END })
+        texts.addView(TextView(act).apply { text = a.subtitle; textSize = 13f; setTextColor(0xB3FFFFFF.toInt()); maxLines = 1
+            ellipsize = android.text.TextUtils.TruncateAt.END })
+        head.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(12) })
+        a.open?.let { open -> head.setOnClickListener { closePopup(true); open() } }
+        box.addView(head)
+        val m = a.media
+        if (m != null) {
+            val time = TextView(act).apply { textSize = 11f; setTextColor(0x99FFFFFF.toInt()); gravity = Gravity.CENTER }
+            val bar = android.widget.ProgressBar(act, null, android.R.attr.progressBarStyleHorizontal).apply {
+                max = 1000; progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                progressBackgroundTintList = android.content.res.ColorStateList.valueOf(0x44FFFFFF)
+            }
+            fun fmt(ms: Long) = String.format(java.util.Locale.US, "%d:%02d", ms / 60000, (ms / 1000) % 60)
+            val upd = object : Runnable { override fun run() {
+                if (popupKind != "island") return
+                val pos = m.position(); bar.progress = if (m.duration > 0) (pos * 1000 / m.duration).toInt() else 0
+                time.text = if (m.duration > 0) "${fmt(pos)}  /  ${fmt(m.duration)}" else ""
+                bar.postDelayed(this, 500)
+            } }
+            box.addView(bar, LinearLayout.LayoutParams(MATCH_PARENT, dp(6)).apply { topMargin = dp(14) })
+            box.addView(time, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            lateinit var play: TextView
+            fun btn(t: String, big: Boolean, fn: () -> Unit) = TextView(act).apply {
+                text = t; textSize = if (big) 30f else 24f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); fn()
+                    v.postDelayed({ play.text = if (m.playing()) "❚❚" else "▶"; lastSig = null; renderIsland() }, 300) }
+            }
+            row.addView(btn("⏮", false) { m.onPrev() }, LinearLayout.LayoutParams(dp(64), dp(48)))
+            play = btn(if (m.playing()) "❚❚" else "▶", true) { m.onPlayPause() }
+            row.addView(play, LinearLayout.LayoutParams(dp(72), dp(52)))
+            row.addView(btn("⏭", false) { m.onNext() }, LinearLayout.LayoutParams(dp(64), dp(48)))
+            box.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(4) })
+            box.post(upd)
+        } else if (a.actions.isNotEmpty()) {
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+            for ((name, fn) in a.actions) row.addView(TextView(act).apply {
+                text = name; textSize = 14f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = GradientDrawable().apply { cornerRadius = dp(18).toFloat(); setColor(0xFF2C2C30.toInt()) }
+                setOnClickListener { fn(); closePopup() }
+            }, LinearLayout.LayoutParams(0, dp(40), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+            box.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
+        }
+        showPopup("island", box, FrameLayout.LayoutParams(w, WRAP_CONTENT, Gravity.TOP or Gravity.CENTER_HORIZONTAL).apply { topMargin = dp(2) })
+    }
+
+    /** Controls (top-right, like iPhone): media & ring volume, mute, Ring / Vibrate / Silent, flashlight. */
+    fun openControls(auto: Boolean) {
+        val am = audio ?: return
+        val w = minOf(dp(300), W / 2 - dp(40))
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14))
+            background = material(28)
+            setOnTouchListener { _, _ -> land?.removeCallbacks(autoClose); popupKind = "controls"; false }
+        }
+        val lvl = battery?.invoke() ?: 0
+        box.addView(TextView(act).apply {
+            text = "Controls   ·   ${if (charging?.invoke() == true) "⚡ " else ""}$lvl%"
+            textSize = 14f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+        })
+        fun slider(label: String, stream: Int): android.widget.SeekBar {
+            val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            row.addView(TextView(act).apply { text = label; textSize = 16f }, LinearLayout.LayoutParams(dp(28), WRAP_CONTENT))
+            val sb = android.widget.SeekBar(act).apply {
+                max = am.getStreamMaxVolume(stream); progress = am.getStreamVolume(stream)
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                setOnSeekBarChangeListener(object : android.widget.SeekBar.OnSeekBarChangeListener {
+                    override fun onProgressChanged(s: android.widget.SeekBar, p: Int, user: Boolean) {
+                        if (user) runCatching { am.setStreamVolume(stream, p, 0) }
+                    }
+                    override fun onStartTrackingTouch(s: android.widget.SeekBar) {}
+                    override fun onStopTrackingTouch(s: android.widget.SeekBar) { s.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                })
+            }
+            row.addView(sb, LinearLayout.LayoutParams(0, dp(36), 1f))
+            box.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+            return sb
+        }
+        val media = slider("🔊", android.media.AudioManager.STREAM_MUSIC)
+        volSeek = media
+        val ring = slider("🔔", android.media.AudioManager.STREAM_RING)
+        fun chip(t: String, on: Boolean, fn: (TextView) -> Unit) = TextView(act).apply {
+            text = t; textSize = 12f; gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            setTextColor(if (on) Color.BLACK else Color.WHITE)
+            background = GradientDrawable().apply { cornerRadius = dp(16).toFloat(); setColor(if (on) Color.WHITE else 0x33FFFFFF) }
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); fn(this) }
+        }
+        // Mute / unmute media (remembers the level).
+        val row1 = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        val muted = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC) == 0
+        row1.addView(chip(if (muted) "🔇 Unmute" else "🔈 Mute", muted) {
+            val now = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            if (now > 0) { savedVol = now; am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, 0, 0) }
+            else am.setStreamVolume(android.media.AudioManager.STREAM_MUSIC, savedVol.coerceAtLeast(1), 0)
+            media.progress = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            openControls(false)
+        }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { marginEnd = dp(6) })
+        row1.addView(chip(if (torchOn) "🔦 Light on" else "🔦 Light", torchOn) { torch(!torchOn); openControls(false) },
+            LinearLayout.LayoutParams(0, dp(34), 1f))
+        box.addView(row1, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(10) })
+        // Ring / Vibrate / Silent.
+        val row2 = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL }
+        val modes = listOf("🔔 Ring" to android.media.AudioManager.RINGER_MODE_NORMAL,
+            "📳 Vibrate" to android.media.AudioManager.RINGER_MODE_VIBRATE, "🔕 Silent" to android.media.AudioManager.RINGER_MODE_SILENT)
+        for ((i, pair) in modes.withIndex()) row2.addView(chip(pair.first, am.ringerMode == pair.second) {
+            val ok = runCatching { am.ringerMode = pair.second }.isSuccess
+            if (!ok) {
+                // Android asks for "Do Not Disturb access" before an app may change Silent mode.
+                android.widget.Toast.makeText(act, "Allow Do Not Disturb access for Apple Launcher to switch modes", android.widget.Toast.LENGTH_LONG).show()
+                runCatching { act.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+            ring.progress = am.getStreamVolume(android.media.AudioManager.STREAM_RING)
+            openControls(false)
+        }, LinearLayout.LayoutParams(0, dp(34), 1f).apply { if (i < 2) marginEnd = dp(6) })
+        box.addView(row2, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        showPopup(if (auto) "controls-auto" else "controls", box,
+            FrameLayout.LayoutParams(w, WRAP_CONTENT, Gravity.TOP or Gravity.END).apply { topMargin = dp(4); marginEnd = dp(70) })
+        if (auto) { land?.removeCallbacks(autoClose); land?.postDelayed(autoClose, 2600) }
+    }
+
+    private var savedVol = 5
+    private var torchOn = false
+    private fun torch(on: Boolean) {
+        val cm = act.getSystemService(android.hardware.camera2.CameraManager::class.java) ?: return
+        val id = runCatching { cm.cameraIdList.firstOrNull { cm.getCameraCharacteristics(it)
+            .get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true } }.getOrNull() ?: return
+        if (runCatching { cm.setTorchMode(id, on) }.isSuccess) torchOn = on
+    }
+
+    /** Volume buttons while the Duo page shows: change the volume and show it in Controls. */
+    fun volumeKey(step: Int): Boolean {
+        if (!isShowing) return false
+        val am = audio ?: return false
+        am.adjustStreamVolume(android.media.AudioManager.STREAM_MUSIC,
+            if (step > 0) android.media.AudioManager.ADJUST_RAISE else android.media.AudioManager.ADJUST_LOWER, 0)
+        val sb = volSeek
+        if (popupKind.startsWith("controls") && sb != null) {
+            sb.progress = am.getStreamVolume(android.media.AudioManager.STREAM_MUSIC)
+            if (popupKind == "controls-auto") { land?.removeCallbacks(autoClose); land?.postDelayed(autoClose, 2600) }
+        } else openControls(true)
+        return true
+    }
+
+    /** Search, sideways: a field, matching apps, a web search, and an on-page keyboard (no rotating). */
+    private fun openSearch() {
+        val all = (searchApps?.invoke() ?: apps?.invoke().orEmpty()).distinctBy { it.key }
+        var q = ""
+        val box = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL; setPadding(dp(40), dp(10), dp(40), dp(10)) }
+        val field = TextView(act).apply {
+            textSize = 16f; setTextColor(Color.WHITE); gravity = Gravity.CENTER_VERTICAL; setPadding(dp(16), 0, dp(16), 0)
+            background = Glass.panel(act, 20f)
+        }
+        box.addView(field, LinearLayout.LayoutParams(minOf(dp(440), W - dp(120)), dp(40)))
+        val results = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val scroller = android.widget.HorizontalScrollView(act).apply { isHorizontalScrollBarEnabled = false; addView(results) }
+        box.addView(scroller, LinearLayout.LayoutParams(WRAP_CONTENT, dp(82)).apply { topMargin = dp(8) })
+        fun refresh() {
+            field.text = if (q.isEmpty()) "🔍  Search apps" else "🔍  $q▏"
+            field.setTextColor(if (q.isEmpty()) 0x99FFFFFF.toInt() else Color.WHITE)
+            results.removeAllViews()
+            val hits = if (q.isEmpty()) all.take(8) else all.filter { it.label.contains(q, true) }
+                .sortedBy { if (it.label.startsWith(q, true)) 0 else 1 }.take(12)
+            for (a in hits) results.addView(icon(a, true, size = 46).also { v ->
+                v.setOnClickListener { closePopup(true); onLaunch?.invoke(a, v) }
+            }, LinearLayout.LayoutParams(dp(76), dp(80)))
+            if (q.isNotEmpty()) results.addView(TextView(act).apply {
+                text = "🌐  Search the web\nfor “$q”"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setPadding(dp(14), 0, dp(14), 0); background = Glass.panel(act, 18f)
+                setOnClickListener {
+                    closePopup(true)
+                    runCatching { act.startActivity(android.content.Intent(android.content.Intent.ACTION_WEB_SEARCH)
+                        .putExtra(android.app.SearchManager.QUERY, q).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(56)).apply { marginStart = dp(8) })
+            if (q.isNotEmpty() && hits.isEmpty()) results.addView(TextView(act).apply {
+                text = "No apps found"; textSize = 13f; setTextColor(0x99FFFFFF.toInt()) }, 0)
+        }
+        // The on-page keyboard turns with the page, so typing stays sideways.
+        val keys = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+        val kw = minOf(dp(50), (W - dp(120)) / 10)
+        fun key(t: String, wMul: Float = 1f, fn: () -> Unit) = TextView(act).apply {
+            text = t; textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.DEFAULT_BOLD
+            background = GradientDrawable().apply { cornerRadius = dp(8).toFloat(); setColor(0x40FFFFFF) }
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP); fn(); refresh() }
+            layoutParams = LinearLayout.LayoutParams((kw * wMul).toInt() - dp(5), dp(36)).apply { setMargins(dp(2), dp(2), dp(3), dp(3)) }
+        }
+        for (row in listOf("QWERTYUIOP", "ASDFGHJKL", "ZXCVBNM")) {
+            val r = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+            for (c in row) r.addView(key(c.toString()) { q += c.lowercaseChar() })
+            if (row.startsWith("Z")) r.addView(key("⌫", 1.5f) { q = q.dropLast(1) })
+            keys.addView(r)
+        }
+        val last = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        last.addView(key("Clear", 1.6f) { q = "" })
+        last.addView(key("space", 4.5f) { if (q.isNotEmpty()) q += " " })
+        last.addView(key("Done", 1.6f) { closePopup() })
+        keys.addView(last)
+        box.addView(keys, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(6) })
+        refresh()
+        showPopup("search", box, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP).apply { topMargin = dp(6) }, dim = true)
+    }
+
+    /** Duo-style battery: a thin ring that fills with the level, the number (or ⚡) inside. */
+    private class BatteryRing(c: Context) : View(c) {
+        private var lvl = 0; private var chg = false
+        private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+        private val t = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = Typeface.DEFAULT_BOLD }
+        private val box = RectF()
+        fun set(level: Int, charging: Boolean) { if (level != lvl || charging != chg) { lvl = level; chg = charging; invalidate() } }
+        override fun onDraw(cv: Canvas) {
+            val s = minOf(width, height).toFloat(); val sw = s * 0.1f
+            p.strokeWidth = sw
+            box.set(sw, sw, s - sw, s - sw)
+            p.color = 0x44FFFFFF; cv.drawArc(box, 0f, 360f, false, p)
+            p.color = when { chg -> 0xFF30D158.toInt(); lvl <= 20 -> 0xFFFF453A.toInt(); else -> Color.WHITE }
+            cv.drawArc(box, -90f, 360f * lvl.coerceIn(0, 100) / 100f, false, p)
+            t.textSize = s * (if (chg) 0.42f else 0.3f)
+            cv.drawText(if (chg) "⚡" else "$lvl", s / 2f, s / 2f + t.textSize * 0.36f, t)
+        }
     }
 
     /** Big rounded photo card (left half). Tap = next photo, ▶ = slideshow. */
@@ -306,7 +688,10 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     }
 
     /** Back closes an open folder first. */
-    fun back(): Boolean { if (folderLayer != null) { closeFolder(); return true }; return false }
+    fun back(): Boolean {
+        if (popup != null) { closePopup(); return true }
+        if (folderLayer != null) { closeFolder(); return true }; return false
+    }
 
     private class Pages(private val views: List<View>) : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
         override fun getItemCount() = views.size
@@ -412,6 +797,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         }
         setBars(false)
         onChrome?.invoke(false)
+        land?.removeCallbacks(tick); land?.postDelayed(tick, 1000)
         l.alpha = 0f
         l.animate().alpha(1f).setDuration((260 * Motion.scale).toLong()).start()
         // Rotate into place, like the iPhone turning its Home Screen.
@@ -428,6 +814,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     override fun onHidden() {
         slideshow = null
+        land?.removeCallbacks(tick); popup = null; popupKind = ""; islandPill = null; miniHolder = null; batteryRing = null
         folderLayer = null; pageLayer = null
         onChrome?.invoke(true)
         for ((v, vis) in hiddenUnder) v.visibility = vis

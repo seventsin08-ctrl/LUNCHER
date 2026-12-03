@@ -892,6 +892,9 @@ class DynamicIsland(
             .setDuration((280 * Motion.scale).toLong()).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
     }
 
+    /** What the island is showing now, most important first (for the iPhone Duo page's own island). */
+    fun liveList(): List<IslandActivity> = visibleList()
+
     /** True while music (or other media) is in the island. */
     fun hasMedia() = visibleList().any { it.media != null }
 

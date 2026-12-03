@@ -1490,6 +1490,9 @@ class MainActivity : Activity() {
 
     // On the Home Screen the volume buttons show the side island instead of Android's slider.
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        // iPhone Duo page: the volume buttons show its own Controls (turned with the page).
+        if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
+            ::landscape.isInitialized && landscape.volumeKey(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)) return true
         if (settings.sideHud && settings.sideShowVolume && (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)) {
             stepVolume(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)
             return true
@@ -7218,7 +7221,8 @@ class MainActivity : Activity() {
             battery = { batteryLevel }
             charging = { batteryCharging }
             photos = { photoCache.values.toList() }
-            onSearch = { hide(immediate = true); openSearch() }
+            live = { if (::island.isInitialized) island.liveList() else emptyList() }
+            searchApps = { allApps }
         }
         stage.onEvict = { id -> if (id == "charging") chargingRing.hide(immediate = true) }
         orientationWatch = object : android.view.OrientationEventListener(this) {
