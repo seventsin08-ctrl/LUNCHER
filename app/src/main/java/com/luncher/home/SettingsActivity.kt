@@ -150,30 +150,38 @@ class SettingsActivity : Activity() {
         // One switch for everything extra; the look of the Home Screen stays.
         val simple = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
         toggle(simple, "Simple Mode", if (s.simpleMode)
-            "On — just the normal Home Screen and the Dynamic Island. iPhone Duo, Sidebar, Side Island, Gilbert and pop-ups are off. " +
+            "On — just the normal Home Screen and the Dynamic Island. Sideways Clock, Sidebar, Side Island, Gilbert and pop-ups are off. " +
                 "Turn off to bring everything back as it was"
-            else "Only the normal Home Screen and the Dynamic Island: turns off iPhone Duo, the Sidebar, Side Island, Gilbert and pop-ups in one go",
+            else "Only the normal Home Screen and the Dynamic Island: turns off the Sideways Clock, the Sidebar, Side Island, Gilbert and pop-ups in one go",
             s.simpleMode) { s.simpleMode = it; SoundFX.play(this, if (it) "close" else "open"); rebuild() }
         list.addView(simple, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
-        // iPhone Duo: every part has its own switch.
+        // Sideways Clock (replaced iPhone Duo): clock + timer halves, up to 3 slides you set up here.
         val duo = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
-        toggle(duo, "iPhone Duo", if (s.simpleMode) "Off while Simple Mode is on" else
-            "Turn the phone sideways on the Home Screen for the iPhone Duo layout (needs Auto-rotate on)", s.ios("landscape")) {
+        toggle(duo, "Sideways Clock", if (s.simpleMode) "Off while Simple Mode is on" else
+            "Turn the phone sideways: a clock on one half, a timer on the other (needs Auto-rotate on)", s.ios("landscape")) {
             s.setIos("landscape", it); rebuild() }
         if (s.ios("landscape")) {
-            toggle(duo, "Island on the Duo page", "Music, timers and charging live at the top; tap for the player", s.duoIsland) { s.duoIsland = it }
-            toggle(duo, "Volume buttons open Controls", "Volume, mute, Ring / Vibrate / Silent and flashlight while sideways", s.duoVolumeKeys) { s.duoVolumeKeys = it }
-            toggle(duo, "Edit Duo widgets", "Long-press a Duo widget to change it", s.duoEditable) { s.duoEditable = it }
-            toggle(duo, "iPhone Status Bar", "Signal, data, Wi-Fi, volume and battery like iPhone", s.duoAppleBar) { s.duoAppleBar = it }
-            toggle(duo, "Stay in Duo Button", "Tap the battery on the Duo page to keep it sideways", s.duoLockButton) { s.duoLockButton = it; if (!it) s.duoLock = false }
-            toggle(duo, "Sideways App Switcher", "A Recent Apps button above Search on the Duo page", s.duoSwitcher) { s.duoSwitcher = it }
-            toggle(duo, "Duo Switcher Only", "Swipe up opens Duo's switcher; the phone's Recents is closed (needs Gesture helper)", s.duoOwnRecents) { s.duoOwnRecents = it }
-            toggle(duo, "Hide Navigation Bar", "Full screen; Recents and Home then need two swipes", s.duoHideNav) { s.duoHideNav = it }
-            toggle(duo, "Duo Animations", "Page, keyboard and dock animate in", s.duoAnimations) { s.duoAnimations = it }
-            button(duo, "Reset Duo widgets", 0xFF0A84FF.toInt()) {
-                listOf("big", "mini", "w1", "w2").forEach { k -> s.setDuoSlot(k, mapOf("big" to "photos", "mini" to "auto", "w1" to "weather", "w2" to "calendar")[k]!!) }
-                android.widget.Toast.makeText(this, "Duo widgets reset", android.widget.Toast.LENGTH_SHORT).show()
+            val slides = s.sideSlides.toMutableList()
+            fun pickKind(cur: String, done: (String) -> Unit) {
+                val ids = SideClock.KINDS.keys.toList()
+                android.app.AlertDialog.Builder(this).setTitle("Show on this half")
+                    .setSingleChoiceItems(SideClock.KINDS.values.toTypedArray(), ids.indexOf(cur)) { d, i -> d.dismiss(); done(ids[i]) }
+                    .show()
             }
+            for ((i, sl) in slides.withIndex()) {
+                info(duo, "Slide ${i + 1}")
+                button(duo, "Left:  ${SideClock.KINDS[sl.first]}", 0xFF0A84FF.toInt()) {
+                    pickKind(sl.first) { k -> slides[i] = k to sl.second; s.sideSlides = slides; rebuild() } }
+                button(duo, "Right:  ${SideClock.KINDS[sl.second]}", 0xFF0A84FF.toInt()) {
+                    pickKind(sl.second) { k -> slides[i] = sl.first to k; s.sideSlides = slides; rebuild() } }
+                if (slides.size > 1) button(duo, "Remove Slide ${i + 1}", 0xFFFF453A.toInt()) {
+                    slides.removeAt(i); s.sideSlides = slides; rebuild() }
+            }
+            if (slides.size < SideClock.MAX_SLIDES) button(duo, "Add Slide (${slides.size}/${SideClock.MAX_SLIDES})", 0xFF30D158.toInt()) {
+                val next = listOf("analog" to "stopwatch", "date" to "battery", "clock" to "timer")[slides.size % 3]
+                slides += next; s.sideSlides = slides; rebuild() }
+            toggle(duo, "Animations", "The clock turns in smoothly when you tilt the phone", s.duoAnimations) { s.duoAnimations = it }
+            info(duo, "Swipe left or right between slides. Turn the phone upright or press Back to leave.")
         }
         list.addView(duo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
         val adj = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }

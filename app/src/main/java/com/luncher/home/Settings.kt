@@ -783,6 +783,12 @@ class Settings(ctx: Context) {
     var duoSwitcher: Boolean
         get() = p.getBoolean("s_duo_switcher", true)
         set(v) = put("s_duo_switcher", v)
+    /** Sideways Clock slides: up to 3, each a left and right half (see SideClock.KINDS). */
+    var sideSlides: List<Pair<String, String>>
+        get() = (p.getString("s_side_slides", null) ?: "clock,timer").split(";").mapNotNull { sl ->
+            val parts = sl.split(","); if (parts.size == 2 && parts.all { it in SideClock.KINDS }) parts[0] to parts[1] else null
+        }.take(SideClock.MAX_SLIDES).ifEmpty { listOf("clock" to "timer") }
+        set(v) = put("s_side_slides", v.take(SideClock.MAX_SLIDES).joinToString(";") { "${it.first},${it.second}" })
     /** Duo page: Apple-style animations (page arrival, keyboard, dock). */
     var duoAnimations: Boolean
         get() = p.getBoolean("s_duo_anim", true)

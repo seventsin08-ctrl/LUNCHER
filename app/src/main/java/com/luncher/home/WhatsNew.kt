@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        214 to listOf("🕰 iPhone Duo is gone — turning the phone sideways now shows the Sideways Clock: a big clock on one half and an Apple-style Timer on the other",
+            "⏱ Timer like the Clock app: pick the length, Start, an orange ring counts down with the time it ends, Pause / Resume / Cancel (the phone's Clock app rings it)",
+            "➕ Up to 3 slides — swipe between them. Each half can be a Clock, Analog Clock, Timer, Stopwatch, Date or Battery",
+            "⚙️ Set up the slides in Settings → Sideways Clock"),
         213 to listOf("🚫 On iPhone Duo the phone's own Recents screen is now closed the moment it appears, and the Duo App Switcher opens instead (needs the Gesture helper — Apple Launcher's Accessibility switch — turned on)"),
         212 to listOf("🗂 On iPhone Duo, swipe up from the bottom to open the Duo App Switcher — the phone's own Recents no longer opens over Duo",
             "✨ New iPhone-style App Switcher: big rounded cards in a sliding deck (newest on the right, older ones tuck underneath), the app's icon and name above each card, flick up to close, tap to open",

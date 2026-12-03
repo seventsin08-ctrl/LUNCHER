@@ -77,7 +77,7 @@ object Ios {
         Feature(33, "weatherwall", "Live Weather Wallpaper", "The sky moves with the real weather", Zone.BACKGROUND, Cost.CONTINUOUS, false),
         Feature(34, "lockpage", "Lock-Style First Page", "After unlocking: big clock and date, swipe up to go", Zone.FULLSCREEN, Cost.BRIEF, false),
         Feature(35, "haptics", "Tuned Haptics", "Different small vibrations for taps, holds and swipes", Zone.NONE, Cost.STATIC, true),
-        Feature(36, "landscape", "iPhone Duo (Landscape)", "Turn the phone sideways: photo, clock, widgets, apps and dock", Zone.FULLSCREEN, Cost.STATIC, true)
+        Feature(36, "landscape", "Sideways Clock", "Turn the phone sideways: a clock and a timer, up to 3 slides", Zone.FULLSCREEN, Cost.STATIC, true)
     )
 
     fun byId(id: String): Feature = ALL.first { it.id == id }

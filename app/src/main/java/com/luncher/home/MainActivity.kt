@@ -156,6 +156,8 @@ class MainActivity : Activity() {
     private lateinit var nc: NotificationCenter
     private lateinit var todayView: TodayView
     private lateinit var standBy: StandBy
+    /** Sideways Clock (replaced iPhone Duo): clock + timer halves, up to 3 slides. */
+    private lateinit var sideClock: SideClock
     private lateinit var lockCover: LockCover
     private lateinit var chargingRing: ChargingRing
     private lateinit var landscape: LandscapeHome
@@ -923,6 +925,7 @@ class MainActivity : Activity() {
             ::standBy.isInitialized && standBy.isShowing -> { tilt.dismissed = true; standBy.hide() }
             ::lockCover.isInitialized && lockCover.isShowing -> lockCover.hide()
             // "Stay in Duo" on: Back / the edge swipe / Home only close what's open on the Duo page, never Duo itself.
+            ::sideClock.isInitialized && sideClock.isShowing -> { tilt.dismissed = true; sideClock.hide() }
             ::landscape.isInitialized && landscape.isShowing -> if (!landscape.back() && !(settings.duoLockButton && settings.duoLock)) { tilt.dismissed = true; landscape.hide() }
             searchOverlay.visibility == View.VISIBLE -> closeSearch()
             editMode -> exitEditMode()
@@ -7254,6 +7257,14 @@ class MainActivity : Activity() {
             onSummaryRead = { clearSummary() }
         }
         todayView = TodayView(this, root, stage).apply { onBlur = blur; cards = { todayCards() }; onEdit = { showWidgetGallery() } }
+        sideClock = SideClock(this, root, stage).apply {
+            slides = { settings.sideSlides }
+            battery = { batteryLevel }; charging = { batteryCharging }
+            animated = { settings.duoAnimations }
+            onUserClose = { tilt.dismissed = true }
+            // The sidebar, island and other floating parts step aside while the clock shows.
+            onBlur = { on -> landscapeChrome(!on) }
+        }
         standBy = StandBy(this, root, stage).apply { battery = { batteryLevel }; photo = { photoCache.values.firstOrNull() }; onUserClose = { tilt.dismissed = true } }
         lockCover = LockCover(this, root, stage).apply {
             onBlur = blur
@@ -7444,21 +7455,22 @@ class MainActivity : Activity() {
     private fun onTilt(deg: Int) {
         if (!::standBy.isInitialized || !::landscape.isInitialized) return
         // Keep the machine in step with what's really on screen (a panel may have been closed by Back).
-        tilt.showing = when { landscape.isShowing -> "landscape"; standBy.isShowing -> "standby"; else -> null }
-        if (tilt.showing != null) tilt.showingTurn = if (landscape.isShowing) landscape.turn else standBy.turn
+        tilt.showing = when { sideClock.isShowing || landscape.isShowing -> "landscape"; standBy.isShowing -> "standby"; else -> null }
+        if (tilt.showing != null) tilt.showingTurn = when { sideClock.isShowing -> sideClock.turn; landscape.isShowing -> landscape.turn; else -> standBy.turn }
         val free = isActive && !editMode && drag == null && widgetDrag == null &&
-            !(overlayOpen() && !landscape.isShowing && !standBy.isShowing)
+            !(overlayOpen() && !landscape.isShowing && !standBy.isShowing && !sideClock.isShowing)
         // With the iPhone Duo landscape page on, sideways is always Duo (it shows charging itself).
         when (val t = tilt.feed(deg, System.currentTimeMillis(), batteryCharging, settings.ios("standby") && !settings.ios("landscape"),
             settings.ios("landscape"), autoRotateOn(), free)) {
             is Ios.Tilt.Hide -> {
                 // "Stay in Duo" is on: the Duo page stays even with the phone upright (Back still closes it).
                 if (landscape.isShowing && settings.duoLockButton && settings.duoLock) tilt.showing = "landscape"
-                else { landscape.hide(); standBy.hide() }
+                else { landscape.hide(); standBy.hide(); sideClock.hide() }
             }
-            is Ios.Tilt.Flip -> { landscape.hide(immediate = true); landscape.turn = t.turn; landscape.showLabels = settings.showLabels; landscape.show() }
-            is Ios.Tilt.ShowStandby -> { landscape.hide(immediate = true); standBy.turn = t.turn; standBy.show() }
-            is Ios.Tilt.ShowLandscape -> { landscape.turn = t.turn; landscape.showLabels = settings.showLabels; landscape.show() }
+            // iPhone Duo is retired: sideways now shows the Sideways Clock.
+            is Ios.Tilt.Flip -> { landscape.hide(immediate = true); sideClock.hide(immediate = true); sideClock.turn = t.turn; sideClock.show() }
+            is Ios.Tilt.ShowStandby -> { landscape.hide(immediate = true); sideClock.hide(immediate = true); standBy.turn = t.turn; standBy.show() }
+            is Ios.Tilt.ShowLandscape -> { sideClock.turn = t.turn; sideClock.show() }
             else -> {}
         }
     }
