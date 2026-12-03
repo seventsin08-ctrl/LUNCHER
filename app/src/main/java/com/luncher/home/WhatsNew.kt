@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        220 to listOf("⌨️ Adjust the Search keyboard: Key Height, Position (how high it sits) and Width — Settings › Search · Focus · Extras"),
         219 to listOf("⌨️ Search keyboard fits the screen now (no more cut-off Q and P), with taller keys, rounded corners, and it sits higher above the gesture bar"),
         218 to listOf("💧 Droplet effect: no more circles around your finger — only the apps move like water when you drag and drop. (Want the rings back? Settings › Animations › Droplet Rings)"),
         217 to listOf("⌨️ Search has its own iPhone-style keyboard: dark keys with the letter popping up over your finger, ⇧ shift (double-tap for caps lock), ⌫ that repeats when held, a 123 page with numbers, maths (× ÷ + = %) and symbols, and a blue search key",

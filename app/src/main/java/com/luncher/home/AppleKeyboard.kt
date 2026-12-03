@@ -30,6 +30,8 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
     var onGo: (() -> Unit)? = null
     var onGlobe: (() -> Unit)? = null
     var goLabel = "go"; set(v) { field = v; build() }
+    /** Key height in dp (Settings › Search › Keyboard Key Height). */
+    var keyHeightDp = 50f; set(v) { field = v; build() }
 
     private val d = ctx.resources.displayMetrics.density
     private fun dp(v: Float) = (v * d).roundToInt()
@@ -68,7 +70,7 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
 
     private fun key(label: String, weight: Float, color: Int, size: Float = 22f, popup: Boolean = false, fn: () -> Unit): TextView =
         TextView(context).apply {
-            text = label; textSize = size; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            text = label; textSize = size * (keyHeightDp / 50f).coerceIn(0.8f, 1.25f); setTextColor(Color.WHITE); gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif", if (size < 18f) Typeface.BOLD else Typeface.NORMAL)
             background = keyBg(color); includeFontPadding = false
             setOnTouchListener { v, e ->
@@ -86,7 +88,7 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
                 }
                 true
             }
-            layoutParams = LinearLayout.LayoutParams(0, dp(50f), weight).apply { setMargins(dp(2.5f), dp(5f), dp(2.5f), dp(5f)) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(keyHeightDp), weight).apply { setMargins(dp(2.5f), dp(5f), dp(2.5f), dp(5f)) }
         }
 
     private val repeat = object : Runnable { override fun run() { onBackspace?.invoke(); h.postDelayed(this, 70) } }

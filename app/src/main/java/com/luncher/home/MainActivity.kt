@@ -6060,6 +6060,7 @@ class MainActivity : Activity() {
         searchField.requestFocus()
         if (own) {
             imm().hideSoftInputFromWindow(searchField.windowToken, 0)
+            applyKeyboardSize()
             appleKeys.reset(); appleKeys.visibility = View.VISIBLE
             if (anim > 0f) appleKeys.animateIn() else { appleKeys.alpha = 1f; appleKeys.translationY = 0f }
         } else {
@@ -6067,6 +6068,20 @@ class MainActivity : Activity() {
             searchField.postDelayed({
                 imm().showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT)
             }, 150)
+        }
+    }
+
+    /** Key height, how high it sits and how wide it is (Settings › Search · Focus · Extras). */
+    private fun applyKeyboardSize() {
+        appleKeys.keyHeightDp = settings.kbKeyHeight.toFloat()
+        (appleKeys.layoutParams as? LinearLayout.LayoutParams)?.let { lp ->
+            val full = (root.width.takeIf { it > 0 } ?: resources.displayMetrics.widthPixels) - dp(12)
+            val w = (full * settings.kbWidth / 100f).toInt()
+            lp.width = w; lp.gravity = Gravity.CENTER_HORIZONTAL
+            lp.marginStart = if (settings.kbWidth >= 100) -dp(10) else 0; lp.marginEnd = lp.marginStart
+            if (settings.kbWidth >= 100) lp.width = LinearLayout.LayoutParams.MATCH_PARENT
+            lp.bottomMargin = dp(settings.kbLift)
+            appleKeys.layoutParams = lp
         }
     }
 

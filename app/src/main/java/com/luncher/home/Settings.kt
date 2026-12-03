@@ -787,6 +787,16 @@ class Settings(ctx: Context) {
     var builtInKeyboard: Boolean
         get() = p.getBoolean("s_own_keyboard", true)
         set(v) = put("s_own_keyboard", v)
+    /** Search keyboard: key height (dp), lift above the bottom (dp), width (% of the screen). */
+    var kbKeyHeight: Int
+        get() = p.getInt("s_kb_keyh", 50)
+        set(v) = put("s_kb_keyh", v)
+    var kbLift: Int
+        get() = p.getInt("s_kb_lift", 12)
+        set(v) = put("s_kb_lift", v)
+    var kbWidth: Int
+        get() = p.getInt("s_kb_width", 100)
+        set(v) = put("s_kb_width", v)
     /** Droplet: also draw the ring circles (off = only the apps move). */
     var dropletRings: Boolean
         get() = p.getBoolean("s_droplet_rings", false)

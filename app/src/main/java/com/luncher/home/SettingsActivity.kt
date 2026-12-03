@@ -464,7 +464,12 @@ class SettingsActivity : Activity() {
         val iosExtra = section("SEARCH · FOCUS · EXTRAS")
         if (iosExtra.parent != null) {
             listOf("spotlight", "siri", "glow", "focuspages", "standby", "charging", "weatherwall", "lockpage", "haptics", "landscape").forEach { feature(iosExtra, it) }
-            toggle(iosExtra, "Built-in Keyboard", "Search uses an iPhone-style keyboard (🌐 switches to your phone's keyboard)", s.builtInKeyboard) { s.builtInKeyboard = it }
+            toggle(iosExtra, "Built-in Keyboard", "Search uses an iPhone-style keyboard (🌐 switches to your phone's keyboard)", s.builtInKeyboard) { s.builtInKeyboard = it; rebuild() }
+            if (s.builtInKeyboard) {
+                slider(iosExtra, "Keyboard Key Height", 36, 68, s.kbKeyHeight, { "${it}" }) { s.kbKeyHeight = it }
+                slider(iosExtra, "Keyboard Position (higher)", 0, 160, s.kbLift, { "${it}" }) { s.kbLift = it }
+                slider(iosExtra, "Keyboard Width", 70, 100, s.kbWidth, { "$it%" }) { s.kbWidth = it }
+            }
             info(iosExtra, "StandBy: turn the phone on its side while charging, on the Home Screen. Focus pages: open a Focus › Stay on page only.")
         }
 
