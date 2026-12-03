@@ -149,7 +149,58 @@ class DynamicIsland(
         visibility = View.GONE
     }
     /** Air Glass: the glass orb drawn under the island's content, following its live shape. */
-    private val airDrawable = AirGlassDrawable()
+    private val airDrawable = AirGlassDrawable(act.resources.displayMetrics.density).apply { maxRadius = dp(40).toFloat() }
+    /** Song colour for the Air glass (cached per album art), animated when it changes. */
+    private var airArt: Bitmap? = null
+    private var airTarget = Color.BLACK
+    private var tintAnim: android.animation.ValueAnimator? = null
+    private fun tintAir(art: Bitmap?) {
+        if (art === airArt && tintAnim?.isRunning != true && airDrawable.base == airTarget) return
+        airArt = art
+        val target = if (art == null) Color.BLACK else runCatching {
+            // Average colour of the art, deepened so white text and controls stay readable.
+            val px = Bitmap.createScaledBitmap(art, 1, 1, true).getPixel(0, 0)
+            val hsv = FloatArray(3); Color.colorToHSV(px, hsv)
+            hsv[1] = (hsv[1] * 1.15f).coerceAtMost(0.85f); hsv[2] = (hsv[2] * 0.42f).coerceIn(0.06f, 0.34f)
+            Color.HSVToColor(hsv)
+        }.getOrDefault(Color.BLACK)
+        if (target == airTarget) return
+        airTarget = target
+        tintAnim?.cancel()
+        val from = airDrawable.base
+        if (Motion.scale <= 0f) { airDrawable.base = target; airGlass.invalidate(); return }
+        tintAnim = android.animation.ValueAnimator.ofObject(android.animation.ArgbEvaluator(), from, target).apply {
+            duration = (520 * Motion.scale).toLong()
+            interpolator = android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)
+            addUpdateListener { airDrawable.base = it.animatedValue as Int; airGlass.invalidate() }
+            start()
+        }
+    }
+    /** Lyrics in the small island: the rainbow line fades away and lights up the lyric text instead. */
+    private var lyricGlow = false
+    private fun setLyricGlow(on: Boolean) {
+        val want = on && style == "air"
+        if (want == lyricGlow) return
+        lyricGlow = want
+        airDrawable.lyricMode = want
+        val from = airDrawable.streak
+        android.animation.ValueAnimator.ofFloat(from, if (want) 0f else 1f).apply {
+            duration = (360 * Motion.scale).toLong().coerceAtLeast(1)
+            addUpdateListener { airDrawable.streak = it.animatedValue as Float; airGlass.invalidate() }
+            start()
+        }
+        paintLyric()
+    }
+    /** Rainbow-lit lyric text that drifts with the glass light. */
+    private fun paintLyric() {
+        if (!lyricGlow || label.width <= 0) { if (label.paint.shader != null) { label.paint.shader = null; label.invalidate() }; return }
+        val w = label.width.toFloat()
+        val off = (airDrawable.phase - 0.5f) * w * 0.6f
+        label.paint.shader = android.graphics.LinearGradient(off - w * 0.2f, 0f, off + w * 1.2f, 0f,
+            intArrayOf(0xFFFFC2A8.toInt(), 0xFFFFF1D6.toInt(), Color.WHITE, 0xFFBDEBFF.toInt(), 0xFFDCC6FF.toInt(), 0xFFFFC2A8.toInt()),
+            null, android.graphics.Shader.TileMode.MIRROR)
+        label.invalidate()
+    }
     private val airGlass = object : View(act) {
         override fun onDraw(c: android.graphics.Canvas) {
             val w = if (visW > 0) minOf(visW, width) else width
@@ -621,24 +672,23 @@ class DynamicIsland(
                 "lens" -> { setColor(Color.argb(if (expanded) 252 else 245, 6, 6, 10)); setStroke(maxOf(1, dp(1)), Color.argb(60, 255, 255, 255)) }
                 // iPhone Air glass: a dark glass orb that lightens toward the bottom. Opened panels
                 // stay dark glass so text and controls stay easy to read.
-                "air" -> if (expanded) { setColor(Color.argb(248, 14, 14, 18)); setStroke(maxOf(1, dp(1)), Color.argb(90, 255, 255, 255)) }
-                    else setColor(Color.BLACK)
+                "air" -> setColor(Color.BLACK)
                 else -> setColor(Color.BLACK)
             }
         }
         sheen.lens = style == "lens" && !expanded
         // Air Glass orb: shown on the resting island, faded out while a panel is open (dark glass there).
-        val airOn = style == "air" && !expanded && !toolsMode
+        val airOn = style == "air" && !toolsMode
         val wasAir = airGlass.visibility == View.VISIBLE && airGlass.alpha > 0.5f
         if (airOn) {
             if (airGlass.visibility != View.VISIBLE) { airGlass.alpha = 0f; airGlass.visibility = View.VISIBLE }
             airGlass.animate().alpha(1f).setDuration((220 * Motion.scale).toLong()).start()
             // The rainbow light glides across once whenever the island settles back, then keeps drifting gently.
-            if (!wasAir && !shimmering) shimmer() else startDrift()
+            if (expanded) stopDrift() else if (!wasAir && !shimmering) shimmer() else startDrift()
         } else if (airGlass.visibility == View.VISIBLE) {
             stopDrift()
             airGlass.animate().alpha(0f).setDuration((140 * Motion.scale).toLong())
-                .withEndAction { if (!(style == "air" && !expanded && !toolsMode)) airGlass.visibility = View.GONE }.start()
+                .withEndAction { if (!(style == "air" && !toolsMode)) airGlass.visibility = View.GONE }.start()
         }
         pill.foreground = sheen
         sheen.invalidateSelf()
@@ -922,6 +972,7 @@ class DynamicIsland(
                 airDrawable.phase = 0.5f + 0.32f * kotlin.math.sin(t)
                 airDrawable.glow = 0.75f + 0.25f * kotlin.math.sin(t * 2f + 1f)
                 airGlass.invalidate()
+                if (lyricGlow) paintLyric()
             }
             start()
         }
@@ -1262,6 +1313,8 @@ class DynamicIsland(
 
     private var boundIcon: Bitmap? = null
     private fun bind(a: IslandActivity) {
+        if (style == "air") tintAir(if (a.media != null) a.icon else null)
+        setLyricGlow(a.media != null && Lyrics.enabled)
         if (a.icon != null) { if (!sameIcon(boundIcon, a.icon)) { icon.setImageBitmap(a.icon); icon.clearColorFilter(); boundIcon = a.icon } }
         else { icon.setImageResource(a.iconRes); icon.setColorFilter(a.iconTint); boundIcon = null }
         // Music: keep the lyric that's showing (the island is re-bound on every music update —
@@ -1396,7 +1449,8 @@ class DynamicIsland(
         expandedView.setPadding(dp(22), dp(20), dp(22), dp(14))
         // Spotify / ArchiveTune look: the album art, blurred, glowing behind the player.
         expandedView.background = blurredArt(a.icon)?.let { b ->
-            android.graphics.drawable.BitmapDrawable(act.resources, b).apply { alpha = 110 }
+            // Air Glass: a softer art glow so the song-coloured glass and its bright lip show through.
+            android.graphics.drawable.BitmapDrawable(act.resources, b).apply { alpha = if (style == "air") 60 else 110 }
         }
         expandedView.clipToOutline = true
         expandedView.outlineProvider = object : ViewOutlineProvider() {

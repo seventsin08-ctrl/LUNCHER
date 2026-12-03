@@ -16,7 +16,18 @@ import android.graphics.drawable.Drawable
  * a curved horizon between them with a rainbow light streak, and a glossy rim.
  * Drawn under the island's content so text and icons always sit on top of it.
  */
-class AirGlassDrawable : Drawable() {
+class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
+    /** The dark glass colour: black, or tinted by the song that's playing. */
+    var base = Color.BLACK
+        set(v) { field = v; invalidateSelf() }
+    /** 0..1 how much of the rainbow line shows (it fades out while lyrics take over). */
+    var streak = 1f
+        set(v) { field = v; invalidateSelf() }
+    /** Biggest corner radius (the open island's corners). */
+    var maxRadius = Float.MAX_VALUE
+    /** Lyrics in the small island: keep the glass lip low so two lines of text stay on dark glass. */
+    var lyricMode = false
+
     /** 0..1: where the rainbow light sits along the horizon (animated for the glide). */
     var phase = 0.5f
         set(v) { field = v; invalidateSelf() }
@@ -36,18 +47,24 @@ class AirGlassDrawable : Drawable() {
         val b = bounds
         if (b.isEmpty) return
         val w = b.width().toFloat(); val h = b.height().toFloat()
-        val rad = minOf(w, h) / 2f
+        val rad = minOf(minOf(w, h) / 2f, maxRadius)
         val orb = w < h * 1.8f
         // Empty island = orb: the horizon sits a little below the middle, like the reference.
-        // With content (weather, music…) it drops lower so the text stays on the black glass.
-        val horizon = h * if (orb) 0.56f else 0.72f
-        val sag = h * if (orb) 0.12f else 0.07f
+        // With content (weather, music…) it drops lower so the text stays on the dark glass.
+        // As the island opens into a big panel the glass becomes a thin lip along the bottom —
+        // blended continuously so the morph from small to big never jumps.
+        val smallH = h * if (orb) 0.56f else if (lyricMode) 0.86f else 0.72f
+        val smallSag = h * if (orb) 0.12f else 0.07f
+        val lip = 13f * density
+        val t = ((h - 46f * density) / (44f * density)).coerceIn(0f, 1f)
+        val horizon = smallH + (h - lip - smallH) * t
+        val sag = smallSag + (3.5f * density - smallSag) * t
         c.save()
         c.translate(b.left.toFloat(), b.top.toFloat())
         r.set(0f, 0f, w, h)
         shape.reset(); shape.addRoundRect(r, rad, rad, Path.Direction.CW)
         c.clipPath(shape)
-        c.drawColor(Color.BLACK)
+        c.drawColor(base)
 
         // The curved horizon: higher at the sides, dipping in the middle.
         curve.reset()
@@ -62,8 +79,8 @@ class AirGlassDrawable : Drawable() {
         c.drawPath(bowl, fill)
         // Misty edge: the black melts into the glass just under the horizon.
         c.save(); c.clipPath(bowl)
-        fill.shader = LinearGradient(0f, horizon - sag, 0f, horizon + sag + h * 0.16f,
-            Color.argb(210, 0, 0, 0), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+        fill.shader = LinearGradient(0f, horizon - sag, 0f, horizon + sag + minOf(h * 0.16f, 8f * density),
+            (base and 0x00FFFFFF) or (210 shl 24), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         c.drawRect(0f, horizon - sag, w, h, fill)
         // Side shading so the bowl looks round.
         fill.shader = LinearGradient(0f, 0f, w, 0f,
@@ -80,14 +97,18 @@ class AirGlassDrawable : Drawable() {
                 Color.argb(230, 140, 210, 255), Color.argb(210, 170, 120, 255), Color.TRANSPARENT),
             floatArrayOf(0f, 0.2f, 0.38f, 0.5f, 0.64f, 0.8f, 1f), Shader.TileMode.CLAMP)
         line.strokeWidth = maxOf(1.5f, h * 0.075f)
-        line.alpha = (150 * glow).toInt().coerceIn(0, 255)
-        c.drawPath(curve, line)
-        line.strokeWidth = maxOf(1f, h * 0.028f)
-        line.alpha = (255 * (0.6f + 0.4f * glow)).toInt().coerceIn(0, 255)
-        c.drawPath(curve, line)
+        val sw = minOf(h * 0.075f, 4f * density); val cw = minOf(h * 0.028f, 1.6f * density)
+        if (streak > 0.01f) {
+            line.strokeWidth = maxOf(1.5f, sw)
+            line.alpha = (150 * glow * streak).toInt().coerceIn(0, 255)
+            c.drawPath(curve, line)
+            line.strokeWidth = maxOf(1f, cw)
+            line.alpha = (255 * (0.6f + 0.4f * glow) * streak).toInt().coerceIn(0, 255)
+            c.drawPath(curve, line)
+        }
 
         // Faint reflection on the black dome.
-        r.set(w * 0.22f, h * 0.06f, w * 0.78f, h * 0.24f)
+        r.set(w * 0.22f, h * 0.06f.coerceAtMost(4f * density / h), w * 0.78f, minOf(h * 0.24f, 14f * density))
         fill.shader = LinearGradient(0f, r.top, 0f, r.bottom, Color.argb(40, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         c.drawOval(r, fill)
         c.restore()
@@ -96,7 +117,7 @@ class AirGlassDrawable : Drawable() {
         line.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
             Color.argb(70, 255, 255, 255), Color.argb(235, 255, 255, 255), Shader.TileMode.CLAMP)
         line.alpha = 255
-        line.strokeWidth = maxOf(1f, h * 0.035f)
+        line.strokeWidth = maxOf(1f, minOf(h * 0.035f, 1.6f * density))
         val i = line.strokeWidth / 2f
         r.set(b.left + i, b.top + i, b.right - i, b.bottom - i)
         c.drawRoundRect(r, rad - i, rad - i, line)
