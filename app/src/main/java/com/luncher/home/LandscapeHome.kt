@@ -30,9 +30,9 @@ import java.util.Calendar
 import kotlin.math.roundToInt
 
 /**
- * Landscape Home Screen (iPhone feature 36): turn the phone sideways and the Home Screen lays itself
- * out like an iPhone in landscape — clock and status rings on the left, your apps in the middle,
- * the dock standing up on the right. The launcher window stays portrait; this page is drawn turned
+ * Landscape Home Screen, iPhone Duo style: turn the phone sideways and it opens like a book — a
+ * tall photo card with the clock and battery on the left half, and on the right half two widgets,
+ * your apps and the dock standing up at the edge, with a soft hinge down the middle. The launcher window stays portrait; this page is drawn turned
  * to match the phone, and the status/nav bars hide while it shows.
  */
 class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLayer(act, root, stage, "landscape") {
@@ -58,28 +58,67 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     private var W = 0
     private var H = 0
 
+    /** Photos for the big left card (your Photo widgets' pictures). */
+    var photos: (() -> List<android.graphics.Bitmap>)? = null
+    /** Opens Search (the round button at the bottom right). */
+    var onSearch: (() -> Unit)? = null
+    private var slideshow: Runnable? = null
+
     override fun build(l: FrameLayout) {
         pageLayer = l
-        l.setBackgroundColor(0x33000000)
+        l.setBackgroundColor(0x40000000)
         // Use the real window size (bars hide while this shows), not the smaller display size.
         val rw = root.width.takeIf { it > 0 } ?: act.resources.displayMetrics.widthPixels
         val rh = root.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels
         W = maxOf(rw, rh); H = minOf(rw, rh)
         val dockApps = dock?.invoke().orEmpty().take(5)
-        val g = Ios.landLayout(W, H, act.resources.displayMetrics.density, showLabels, dockApps.isNotEmpty())
+        val g = Ios.duoLayout(W, H, act.resources.displayMetrics.density, showLabels, dockApps.isNotEmpty())
         val page = FrameLayout(act).apply { rotation = turn; clipChildren = false }
         land = page
 
-        // ---- Left: clock and status rings.
-        page.addView(FrameLayout(act).apply {
-            background = material(28)
-            addView(AnalogClockView(act), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { setMargins(dp(10), dp(10), dp(10), dp(10)) })
-            setOnClickListener { runCatching { act.startActivity(android.content.Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) } }
-        }, at(g.left, g.top, g.widget, g.widget))
-        page.addView(rings(), at(g.left, g.top + g.widget + dp(14), g.widget, g.widget))
+        // ---- Status strip (the real bars hide while this page shows): time left, battery right.
+        page.addView(android.widget.TextClock(act).apply {
+            format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 14f; setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL
+        }, at(g.side + dp(6), 0, dp(80), g.top))
+        val lvl = battery?.invoke() ?: 0
+        page.addView(TextView(act).apply {
+            text = (if (charging?.invoke() == true) "⚡ " else "") + "$lvl%"
+            textSize = 13f; setTextColor(if (lvl <= 20 && charging?.invoke() != true) 0xFFFF453A.toInt() else Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); gravity = Gravity.CENTER_VERTICAL or Gravity.END
+        }, at(W - g.side - dp(96), 0, dp(90), g.top))
 
-        // ---- Middle: your apps (folders open sideways too), paged.
+        // ---- The hinge: a soft crease down the middle, like the fold of iPhone Duo.
+        page.addView(View(act).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(0x00000000, 0x55000000, 0x33FFFFFF, 0x55000000, 0x00000000))
+        }, at(g.hinge - dp(5), 0, dp(10), H))
+
+        // ---- Left half: a tall photo card, then the clock, date and battery.
+        page.addView(photoCard(), at(g.side, g.top, g.photoW, g.contentH))
+        val clockCol = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.START }
+        clockCol.addView(android.widget.TextClock(act).apply {
+            format12Hour = "EEEE"; format24Hour = "EEEE"; textSize = 15f; setTextColor(0xFFFF453A.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        clockCol.addView(android.widget.TextClock(act).apply {
+            format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 50f; setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif", Typeface.BOLD); includeFontPadding = false
+            setShadowLayer(dp(6).toFloat(), 0f, dp(1).toFloat(), 0x66000000)
+        })
+        clockCol.addView(android.widget.TextClock(act).apply {
+            format12Hour = "MMMM d"; format24Hour = "d MMMM"; textSize = 15f; setTextColor(0xCCFFFFFF.toInt())
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+        })
+        page.addView(clockCol, at(g.clockLeft, g.top + dp(4), g.clockW, WRAP_CONTENT))
+        val ringH = minOf(g.clockW / 2, dp(78))
+        page.addView(rings(), at(g.clockLeft, g.top + g.contentH - ringH, minOf(g.clockW, ringH * 2), ringH))
+
+        // ---- Right half: two widgets on top.
+        page.addView(weatherWidget(), at(g.rightLeft, g.top, g.widgetW, g.widgetH))
+        page.addView(calendarWidget(), at(g.rightLeft + g.widgetW + dp(12), g.top, g.widgetW, g.widgetH))
+
+        // ---- ...your apps under them (folders open sideways too), paged.
         val list = apps?.invoke().orEmpty()
         val per = g.cols * g.rows
         val pageCount = ((list.size + per - 1) / per).coerceAtLeast(1)
@@ -87,7 +126,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         val middle = FrameLayout(act)
         val vp = ViewPager2(act).apply { adapter = Pages(pages); offscreenPageLimit = 1 }
         (vp.getChildAt(0) as? RecyclerView)?.overScrollMode = View.OVER_SCROLL_NEVER
-        middle.addView(vp, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { bottomMargin = dp(16) })
+        middle.addView(vp, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT).apply { bottomMargin = dp(12) })
         val dots = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
         val dotViews = (0 until pageCount).map { i -> View(act).apply { background = Glass.circle(Color.WHITE); alpha = if (i == 0) 1f else 0.35f } }
         if (pageCount > 1) dotViews.forEach { dots.addView(it, LinearLayout.LayoutParams(dp(6), dp(6)).apply { setMargins(dp(4), 0, dp(4), 0) }) }
@@ -98,23 +137,132 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
                 if (position > 0) vp.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
             }
         })
-        page.addView(middle, at(g.gridLeft, g.top, g.gridW, g.innerH))
+        page.addView(middle, at(g.rightLeft, g.gridTop, g.gridW, g.gridH + dp(12)))
 
-        // ---- Right: the dock, standing up, centred.
+        // ---- The dock, standing up at the right edge, with Search under it.
         val shownDock = dockApps.take(g.dockSlots)
         if (shownDock.isNotEmpty()) {
             val dockCol = LinearLayout(act).apply {
                 orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
-                setPadding(dp(10), dp(12), dp(10), dp(12))
-                background = Glass.panel(act, 30f)
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                background = Glass.panel(act, 26f)
             }
-            for (a in shownDock) dockCol.addView(icon(a, false), LinearLayout.LayoutParams(dp(56), dp(56)).apply { setMargins(0, dp(5), 0, dp(5)) })
-            val dockH = (shownDock.size * dp(66) + dp(24)).coerceAtMost(g.innerH)
-            page.addView(dockCol, at(g.dockLeft, g.top + (g.innerH - dockH) / 2, g.dockW, dockH))
+            for (a in shownDock) dockCol.addView(icon(a, false, size = 46), LinearLayout.LayoutParams(dp(46), dp(46)).apply { setMargins(0, dp(5), 0, dp(5)) })
+            val dockH = (shownDock.size * dp(56) + dp(16)).coerceAtMost(g.contentH - dp(52))
+            page.addView(dockCol, at(g.dockLeft, g.top + (g.contentH - dp(52) - dockH) / 2, g.dockW, dockH))
         }
+        page.addView(TextView(act).apply {
+            text = "⌕"; textSize = 22f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            background = Glass.panel(act, 22f)
+            setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK); onSearch?.invoke() }
+        }, at(if (g.dockW > 0) g.dockLeft + (g.dockW - dp(44)) / 2 else W - g.side - dp(44),
+            g.top + g.contentH - dp(44), dp(44), dp(44)))
 
         // A W×H box turned 90° fills the portrait window exactly.
         l.addView(page, FrameLayout.LayoutParams(W, H, Gravity.CENTER))
+    }
+
+    /** Big rounded photo card (left half). Tap = next photo, ▶ = slideshow. */
+    private fun photoCard(): View {
+        val pics = photos?.invoke().orEmpty()
+        val card = FrameLayout(act).apply {
+            background = material(26); clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, dp(26).toFloat())
+            }
+        }
+        val img = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
+        card.addView(img, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        // A dark fade at the bottom so the caption reads on any picture.
+        card.addView(View(act).apply {
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0x00000000, 0x99000000.toInt()))
+        }, FrameLayout.LayoutParams(MATCH_PARENT, dp(90), Gravity.BOTTOM))
+        val cap = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, dp(14), dp(12)) }
+        cap.addView(TextView(act).apply {
+            text = if (pics.isEmpty()) "Photos" else "Your Photos"; textSize = 16f; setTextColor(Color.WHITE)
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        val sub = TextView(act).apply { textSize = 11f; setTextColor(0xCCFFFFFF.toInt()); typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }
+        cap.addView(sub)
+        card.addView(cap, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.BOTTOM))
+        if (pics.isEmpty()) {
+            sub.text = "Add a Photo widget to see it here"
+            return card
+        }
+        var i = 0
+        fun showPic(animate: Boolean) {
+            sub.text = if (pics.size > 1) "${i + 1} of ${pics.size}" else
+                java.text.SimpleDateFormat("MMM d, yyyy", java.util.Locale.getDefault()).format(java.util.Date()).uppercase()
+            if (!animate) { img.setImageBitmap(pics[i]); return }
+            img.animate().alpha(0f).setDuration(180).withEndAction {
+                img.setImageBitmap(pics[i]); img.animate().alpha(1f).setDuration(260).start()
+            }.start()
+        }
+        showPic(false)
+        if (pics.size > 1) {
+            card.setOnClickListener { v -> v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK); i = (i + 1) % pics.size; showPic(true) }
+            val play = TextView(act).apply {
+                text = "▶"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                background = Glass.circle(0x55FFFFFF)
+            }
+            play.setOnClickListener {
+                val running = slideshow
+                if (running != null) { card.removeCallbacks(running); slideshow = null; play.text = "▶"; return@setOnClickListener }
+                val r = object : Runnable { override fun run() { i = (i + 1) % pics.size; showPic(true); card.postDelayed(this, 3500) } }
+                slideshow = r; play.text = "❚❚"; card.postDelayed(r, 1200)
+            }
+            card.addView(play, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(12), dp(14)) })
+        }
+        return card
+    }
+
+    /** Weather widget (blue, like iPhone's): temperature, condition, high/low. Tap opens a weather app. */
+    private fun weatherWidget(): View {
+        val w = InfoData.weather
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(0xFF2F6FD6.toInt(), 0xFF1D4FA8.toInt()))
+                .apply { cornerRadius = dp(22).toFloat() }
+        }
+        box.addView(TextView(act).apply { text = "Weather"; textSize = 12f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+        if (w == null) {
+            box.addView(TextView(act).apply { text = "—"; textSize = 30f; setTextColor(Color.WHITE) })
+            box.addView(TextView(act).apply { text = "Not loaded yet"; textSize = 11f; setTextColor(0xCCFFFFFF.toInt()) })
+        } else {
+            val (e, cond) = InfoData.condition(w.code)
+            box.addView(TextView(act).apply { text = "${w.temp}°"; textSize = 30f; setTextColor(Color.WHITE); includeFontPadding = false })
+            box.addView(TextView(act).apply { text = "$e $cond"; textSize = 11f; setTextColor(Color.WHITE); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END })
+            box.addView(TextView(act).apply { text = "H:${w.hi}°  L:${w.lo}°"; textSize = 11f; setTextColor(0xCCFFFFFF.toInt()) })
+        }
+        return box
+    }
+
+    /** Calendar widget: day, big date, and today's events. Tap opens the calendar. */
+    private fun calendarWidget(): View {
+        val cal = Calendar.getInstance()
+        val box = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; setPadding(dp(14), dp(10), dp(14), dp(10))
+            background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0xF2FFFFFF.toInt()) }
+            setOnClickListener {
+                runCatching { act.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
+                    .setData(android.provider.CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build())
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
+            }
+        }
+        box.addView(TextView(act).apply {
+            text = java.text.SimpleDateFormat("EEEE", java.util.Locale.getDefault()).format(cal.time).uppercase()
+            textSize = 11f; setTextColor(0xFFFF3B30.toInt()); typeface = Typeface.DEFAULT_BOLD
+        })
+        box.addView(TextView(act).apply {
+            text = "${cal.get(Calendar.DAY_OF_MONTH)}"; textSize = 32f; setTextColor(Color.BLACK); includeFontPadding = false
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        })
+        val n = InfoData.eventsToday(act)
+        box.addView(TextView(act).apply {
+            text = when { n < 0 -> "Calendar"; n == 0 -> "No events today"; n == 1 -> "1 event today"; else -> "$n events today" }
+            textSize = 11f; setTextColor(0x99000000.toInt())
+        })
+        return box
     }
 
     private fun at(x: Int, y: Int, w: Int, h: Int) = FrameLayout.LayoutParams(w, h).apply { leftMargin = x; topMargin = y }
@@ -173,7 +321,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
 
     private fun grid(list: List<AppInfo>, cols: Int, rows: Int): View {
         val g = GridLayout(act).apply { columnCount = cols; rowCount = rows }
-        for (a in list) g.addView(icon(a, showLabels), GridLayout.LayoutParams(
+        for (a in list) g.addView(icon(a, showLabels, size = 46), GridLayout.LayoutParams(
             GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply { width = 0; height = 0 })
         // Fill empty cells so the grid keeps its shape on the last page.
         repeat(cols * rows - list.size) {
@@ -182,11 +330,11 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         return g
     }
 
-    private fun icon(a: AppInfo, label: Boolean, inFolder: Boolean = false): View {
+    private fun icon(a: AppInfo, label: Boolean, inFolder: Boolean = false, size: Int = 50): View {
         val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        col.addView(ImageView(act).apply { setImageBitmap(a.icon) }, LinearLayout.LayoutParams(dp(54), dp(54)))
+        col.addView(ImageView(act).apply { setImageBitmap(a.icon) }, LinearLayout.LayoutParams(dp(size), dp(size)))
         if (label) col.addView(TextView(act).apply {
-            text = a.label; textSize = 11f; setTextColor(Color.WHITE); maxLines = 1; gravity = Gravity.CENTER
+            text = a.label; textSize = 10f; setTextColor(Color.WHITE); maxLines = 1; gravity = Gravity.CENTER
             ellipsize = android.text.TextUtils.TruncateAt.END; setShadowLayer(dp(3).toFloat(), 0f, dp(1).toFloat(), 0x99000000.toInt())
         }, LinearLayout.LayoutParams(dp(78), WRAP_CONTENT).apply { topMargin = dp(4) })
         col.setOnTouchListener { v, e ->
@@ -209,22 +357,16 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     /** 2×2 status rings: battery, steps, date, and charging/clock — like iPhone's Batteries widget. */
     private fun rings(): View {
         val box = GridLayout(act).apply {
-            columnCount = 2; rowCount = 2
-            setPadding(dp(10), dp(10), dp(10), dp(10))
+            columnCount = 2; rowCount = 1
+            setPadding(dp(8), dp(8), dp(8), dp(8))
             background = material(28)
         }
         val lvl = battery?.invoke() ?: 0
         val steps = InfoData.stepsToday
-        val cal = Calendar.getInstance()
-        val dayFrac = cal.get(Calendar.DAY_OF_MONTH) / cal.getActualMaximum(Calendar.DAY_OF_MONTH).toFloat()
-        val temp = InfoData.weather?.temp
         val items = listOf(
             Triple(if (charging?.invoke() == true) "⚡$lvl" else "$lvl%", lvl / 100f, if (lvl <= 20) 0xFFFF453A.toInt() else 0xFF30D158.toInt()),
             Triple(when { steps < 0 -> "—"; steps >= 1000 -> String.format(java.util.Locale.US, "%.1fk", steps / 1000f); else -> "$steps" },
-                if (steps < 0) 0f else (steps / 10_000f).coerceAtMost(1f), 0xFF34C759.toInt()),
-            Triple("${cal.get(Calendar.DAY_OF_MONTH)}", dayFrac, 0xFFFF9F0A.toInt()),
-            Triple(if (temp != null) "$temp°" else android.text.format.DateFormat.format("H:mm", cal).toString(),
-                (cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)) / 1440f, 0xFF64D2FF.toInt())
+                if (steps < 0) 0f else (steps / 10_000f).coerceAtMost(1f), 0xFF34C759.toInt())
         )
         for ((t, f, c) in items) box.addView(Ring(act, t, f, c), GridLayout.LayoutParams(
             GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
@@ -285,6 +427,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     }
 
     override fun onHidden() {
+        slideshow = null
         folderLayer = null; pageLayer = null
         onChrome?.invoke(true)
         for ((v, vis) in hiddenUnder) v.visibility = vis

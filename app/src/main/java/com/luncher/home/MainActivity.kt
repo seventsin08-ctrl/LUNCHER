@@ -7217,6 +7217,8 @@ class MainActivity : Activity() {
             onChrome = { show -> landscapeChrome(show) }
             battery = { batteryLevel }
             charging = { batteryCharging }
+            photos = { photoCache.values.toList() }
+            onSearch = { hide(immediate = true); openSearch() }
         }
         stage.onEvict = { id -> if (id == "charging") chargingRing.hide(immediate = true) }
         orientationWatch = object : android.view.OrientationEventListener(this) {
@@ -7376,7 +7378,8 @@ class MainActivity : Activity() {
         if (tilt.showing != null) tilt.showingTurn = if (landscape.isShowing) landscape.turn else standBy.turn
         val free = isActive && !editMode && drag == null && widgetDrag == null &&
             !(overlayOpen() && !landscape.isShowing && !standBy.isShowing)
-        when (val t = tilt.feed(deg, System.currentTimeMillis(), batteryCharging, settings.ios("standby"),
+        // With the iPhone Duo landscape page on, sideways is always Duo (it shows charging itself).
+        when (val t = tilt.feed(deg, System.currentTimeMillis(), batteryCharging, settings.ios("standby") && !settings.ios("landscape"),
             settings.ios("landscape"), autoRotateOn(), free)) {
             is Ios.Tilt.Hide -> { landscape.hide(); standBy.hide() }
             is Ios.Tilt.Flip -> { landscape.hide(immediate = true); landscape.turn = t.turn; landscape.showLabels = settings.showLabels; landscape.show() }

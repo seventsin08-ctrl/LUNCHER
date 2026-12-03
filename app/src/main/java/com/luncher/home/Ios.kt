@@ -421,6 +421,41 @@ object Ios {
             W - side - dockW, dockW, vpad, innerH, dockSlots)
     }
 
+    /**
+     * iPhone Duo landscape page, in px: two halves split by a hinge in the middle.
+     * Left half: a tall photo card + clock/date/battery column. Right half: two widgets on top,
+     * the app grid under them, and the dock standing up at the right edge.
+     */
+    class DuoLayout(val top: Int, val contentH: Int, val side: Int, val hinge: Int,
+                    val photoW: Int, val clockLeft: Int, val clockW: Int,
+                    val rightLeft: Int, val widgetW: Int, val widgetH: Int,
+                    val gridTop: Int, val gridW: Int, val gridH: Int, val cols: Int, val rows: Int,
+                    val dockLeft: Int, val dockW: Int, val dockSlots: Int)
+
+    fun duoLayout(W: Int, H: Int, dp: Float, labels: Boolean, hasDock: Boolean): DuoLayout {
+        fun px(v: Int) = (v * dp).toInt()
+        val top = px(30); val bottom = px(14); val side = px(30); val gap = px(12); val half = px(14)
+        val contentH = (H - top - bottom).coerceAtLeast(px(120))
+        val hinge = W / 2
+        val leftW = hinge - half - side
+        val photoW = minOf((contentH * 0.8f).toInt(), (leftW * 0.6f).toInt()).coerceAtLeast(px(80))
+        val clockLeft = side + photoW + px(16)
+        val clockW = (hinge - half - clockLeft).coerceAtLeast(px(60))
+        val rightLeft = hinge + half
+        val dockW = if (hasDock) px(62) else 0
+        val gridRight = W - side - (if (hasDock) dockW + gap else 0)
+        val gridW = (gridRight - rightLeft).coerceAtLeast(px(120))
+        val widgetH = minOf(px(108), (contentH * 0.36f).toInt())
+        val widgetW = (gridW - gap) / 2
+        val gridTop = top + widgetH + gap
+        val gridH = (contentH - widgetH - gap - px(12)).coerceAtLeast(px(50))
+        val cols = (gridW / px(70)).coerceIn(3, 5)
+        val rows = (gridH / px(if (labels) 64 else 54)).coerceIn(1, 4)
+        val dockSlots = if (hasDock) ((contentH - px(16)) / px(58)).coerceIn(0, 5) else 0
+        return DuoLayout(top, contentH, side, hinge, photoW, clockLeft, clockW, rightLeft, widgetW, widgetH,
+            gridTop, gridW, gridH, cols, rows, W - side - dockW, dockW, dockSlots)
+    }
+
     /** Landscape Home: only with the feature on, rotation lock off, and the Home Screen free. */
     fun landscape(enabled: Boolean, autoRotate: Boolean, onHomeFree: Boolean) = enabled && autoRotate && onHomeFree
 

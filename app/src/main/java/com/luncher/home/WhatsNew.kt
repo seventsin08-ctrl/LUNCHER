@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        199 to listOf("🏝 The open Dynamic Island is iPhone 17 Pro Max size: inset from the edges, never wider than ~372dp, and it fits its contents (no empty space under Steps)",
+            "🏝 Opening and closing are calm now: no squash and no 3D fold, so the contents never look compressed",
+            "📱 Landscape is now iPhone Duo: opens like a book with a hinge in the middle, a tall photo card (tap for next, ▶ slideshow), clock, date and battery on the left; Weather and Calendar widgets, your apps, a standing dock and Search on the right",
+            "📱 Sideways while charging shows the Duo page too (with ⚡ battery), instead of the old sideways StandBy"),
         198 to listOf("🏝 Fixed the big empty island box that stayed on screen with only a lyric line after closing the music player",
             "👟 New Steps panel: a green progress ring to 10,000 steps, calories and distance, and the last 7 days as bars with day letters",
             "📅 Calendar panel tidied: today is a true red circle (no more stretched oval), taller rows, past days and weekends softened, and an events chip"),

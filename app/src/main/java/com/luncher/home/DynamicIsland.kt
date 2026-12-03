@@ -737,8 +737,9 @@ class DynamicIsland(
         for (i in 0 until group.childCount) {
             val ch = group.getChildAt(i)
             ch.cameraDistance = 8000f * act.resources.displayMetrics.density
-            ch.alpha = 0f; ch.translationY = -dp(8).toFloat(); ch.rotationX = -25f
-            ch.animate().alpha(1f).translationY(0f).rotationX(0f)
+            // A calm fade and a small drop, no 3D fold (that read as the content being squeezed).
+            ch.alpha = 0f; ch.translationY = -dp(6).toFloat(); ch.rotationX = 0f
+            ch.animate().alpha(1f).translationY(0f)
                 .setStartDelay(((90 + i * 45) * Motion.scale).toLong())
                 .setDuration((400 * Motion.scale).toLong())
                 .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
@@ -1069,8 +1070,7 @@ class DynamicIsland(
         )
         Motion.scaleTo(pill, 1f, Motion.FLUID)
         pill.animate().translationX(0f).setDuration((260 * Motion.scale).toLong()).start()
-        animateSize(expandedW(), expandedView.measuredHeight, dp(32).toFloat())
-        spin(pill, DynamicAnimation.ROTATION_X, -8f, 260f, 0.76f)
+        animateSize(expandedW(), expandedView.measuredHeight, dp(32).toFloat(), squash = false)
         (expandedView.getChildAt(0) as? android.view.ViewGroup)?.let { cascade(it) }
         if (!overlayMode && catcher == null) {
             val c = View(act).apply { isClickable = true; setOnClickListener { collapse() } }
@@ -1437,15 +1437,21 @@ class DynamicIsland(
         val a = current() ?: return
         expandedView.measure(View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 46 else 38).toFloat())
+        animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
     }
 
     private fun bindExpanded(a: IslandActivity) {
+        bindExpandedInner(a)
+        // Fit the box to what's inside (a panel swapped in used to keep the previous panel's height).
+        expandedView.post { relayoutExpanded() }
+    }
+
+    private fun bindExpandedInner(a: IslandActivity) {
         expandedView.removeAllViews()
         expandedView.background = null; expandedView.clipToOutline = false
         a.media?.let { bindMusic(a, it); return }
         a.custom?.let { build ->
-            expandedView.setPadding(dp(20), dp(16), dp(20), dp(16))
+            expandedView.setPadding(dp(22), dp(18), dp(22), dp(18))
             expandedView.addView(build(act), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
             return
         }
@@ -1521,9 +1527,8 @@ class DynamicIsland(
             View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         )
-        animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 46 else 38).toFloat())
+        animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
         // A little 3D tilt as it opens, and the contents tip in one after another.
-        spin(pill, DynamicAnimation.ROTATION_X, -8f, 260f, 0.76f)
         cascade(expandedView)
         // Tap anywhere else to fold it back.
         val c = View(act).apply { isClickable = true; setOnClickListener { collapse() } }
@@ -1533,7 +1538,8 @@ class DynamicIsland(
         }
     }
 
-    private fun expandedW() = screenW() - dp(if (overlayMode) 76 else 16)
+    /** iPhone 17 Pro Max proportions: a little inset from both edges, never wider than ~372dp. */
+    private fun expandedW() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372))
 
     fun collapse(animate: Boolean = true) {
         if (!expanded) return
@@ -1546,16 +1552,15 @@ class DynamicIsland(
         expandedView.animate().cancel()
         expandedView.visibility = View.GONE
         compact.animate().alpha(1f).setDuration(if (animate) 180 else 0).start()
-        if (animate) spin(pill, DynamicAnimation.ROTATION_X, 6f, 300f, 0.8f)
         Motion.scaleTo(pill, sizeScale, Motion.FLUID)
         pill.animate().translationX(offsetX).setDuration((260 * Motion.scale).toLong()).start()
         val cur = current()
-        if (cur != null) animateSize(compactWidth(cur), compactHeight(cur), dp(18).toFloat())
+        if (cur != null) animateSize(compactWidth(cur), compactHeight(cur), dp(18).toFloat(), squash = false)
         else if ((alwaysShow || toolsOn || faceOn) && enabled) {
             compact.visibility = View.INVISIBLE
             showTools(toolsOn && toolsOpen)
             showFace(faceOn && !(toolsOn && toolsOpen))
-            animateSize(idleW(), idleH(), idleH() / 2f)
+            animateSize(idleW(), idleH(), idleH() / 2f, squash = false)
             parkAtCamera(toolsOn && !toolsOpen && !faceOn)
         }
         else refresh()
@@ -1572,7 +1577,7 @@ class DynamicIsland(
     /** Spring the pill's size like the island morphing. */
     private var targetW = 0
     private var targetH = 0
-    private fun animateSize(w: Int, h: Int, radius: Float) {
+    private fun animateSize(w: Int, h: Int, radius: Float, squash: Boolean = true) {
         targetW = w; targetH = h
         pill.post { positionSide() }
         val lp = pill.layoutParams as FrameLayout.LayoutParams
@@ -1586,7 +1591,9 @@ class DynamicIsland(
         widthSpring?.cancel(); heightSpring?.cancel()
         // Smoother morphing (iPhone feature 6): a big change in width gives a soft, gooey squash
         // that springs back, so the island feels like liquid instead of a resizing box.
-        val k = if (morphOn && !toolsMode) Ios.squash(startW, w, dp(40)) else null
+        // Never while opening/closing a panel: there the squash read as the contents being compressed.
+        val k = if (squash && morphOn && !toolsMode && !expanded) Ios.squash(startW, w, dp(40)) else null
+        if (!squash) pill.scaleY = pill.scaleX
         if (k != null) {
             pill.scaleY = sizeScale * k
             Motion.spring(pill, DynamicAnimation.SCALE_Y, sizeScale, Motion.BOUNCY)
