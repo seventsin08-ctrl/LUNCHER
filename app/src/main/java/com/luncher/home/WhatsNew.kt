@@ -21,6 +21,7 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        222 to listOf("📁 Apps inside folders: hold one and let go to get App Info, Uninstall, Remove from Folder, Edit and its shortcuts. Hold and move to drag it out"),
         221 to listOf("🫧 Smooth Drop: a dropped app glides from your finger into its new spot and settles — Settings › Animations"),
         220 to listOf("⌨️ Adjust the Search keyboard: Key Height, Position (how high it sits) and Width — Settings › Search · Focus · Extras"),
         219 to listOf("⌨️ Search keyboard fits the screen now (no more cut-off Q and P), with taller keys, rounded corners, and it sits higher above the gesture bar"),

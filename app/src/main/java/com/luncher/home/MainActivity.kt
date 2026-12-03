@@ -5248,6 +5248,8 @@ class MainActivity : Activity() {
         var dragStartX = 0f
         var dragStartY = 0f
         var movedMember = false
+        /** Hold and let go without moving: show that app's menu (App Info, Uninstall, …). */
+        var onHoldRelease: (() -> Unit)? = null
 
         override fun dispatchTouchEvent(event: MotionEvent): Boolean {
             lastRawX = event.rawX
@@ -5265,7 +5267,9 @@ class MainActivity : Activity() {
                     }
                     MotionEvent.ACTION_UP -> {
                         draggingMember = false
-                        if (movedMember) endDrag(event.rawX, event.rawY) else cancelDrag()
+                        if (movedMember) endDrag(event.rawX, event.rawY)
+                        else { cancelDrag(); onHoldRelease?.invoke() }
+                        onHoldRelease = null
                         dismiss()
                     }
                     MotionEvent.ACTION_CANCEL -> {
@@ -5376,6 +5380,13 @@ class MainActivity : Activity() {
             launch(member, null)
         }, onHold = { member, source ->
             // Do not remove the member until a valid drop; cancellation leaves the folder intact.
+            val wasEditing = editMode
+            dialog.onHoldRelease = {
+                // Let go without moving: open the app's own menu, like any Home Screen app.
+                if (!wasEditing && editMode) exitEditMode()
+                source.alpha = 1f
+                showAppMenu(member, source, quickActions = true, folder = app)
+            }
             enterEditMode(refresh = false)
             startDrag(member, false, source, dialog.lastRawX, dialog.lastRawY, id)
             dialog.dragStartX = dialog.lastRawX
@@ -5943,8 +5954,8 @@ class MainActivity : Activity() {
         if (anchor != null && anchor.isAttachedToWindow && anchor.width > 0) {
             val loc = IntArray(2)
             val rootLoc = IntArray(2)
-            anchor.getLocationInWindow(loc)
-            root.getLocationInWindow(rootLoc)
+            anchor.getLocationOnScreen(loc)
+            root.getLocationOnScreen(rootLoc)
             anchorX = loc[0] - rootLoc[0]
             anchorY = loc[1] - rootLoc[1]
             anchorW = anchor.width
@@ -6283,7 +6294,8 @@ class MainActivity : Activity() {
         runCatching { startActivity(Intent(this, SettingsActivity::class.java), launchOptions(null)) }
     }
 
-    private fun showAppMenu(app: AppInfo, anchor: View, quickActions: Boolean = false) {
+    private fun showAppMenu(app: AppInfo, anchor: View, quickActions: Boolean = false, folder: AppInfo? = null) {
+        if (folder != null) { showFolderMemberMenu(app, folder, anchor); return }
         if (folderId(app) != null) {
             showContextMenu(anchor, listOf(
                 MenuItem("Open Folder") { openFolder(app) },
@@ -6354,6 +6366,37 @@ class MainActivity : Activity() {
         if (canUninstall) quick += MenuQuickAction("Uninstall", R.drawable.ic_qa_trash, destructive = true) { uninstall() }
         if (inDock) quick += MenuQuickAction("Remove", R.drawable.ic_qa_remove) { setDock(keys - app.key) }
         else if (!hidden) quick += MenuQuickAction("Remove", R.drawable.ic_qa_remove) { removeFromHome(app, false) }
+        quick += MenuQuickAction("Edit", R.drawable.ic_qa_edit) { enterEditMode() }
+        showContextMenu(anchor, items, quick = quick)
+    }
+
+    /** Menu for an app inside a folder: same quick actions, and Remove takes it out of the folder. */
+    private fun showFolderMemberMenu(app: AppInfo, folder: AppInfo, anchor: View) {
+        val items = mutableListOf<MenuItem>()
+        if (settings.ios("quickglass")) items += appShortcuts(app)
+        items += MenuItem("Open") { launch(app, null) }
+        items += MenuItem("Remove from Folder") { removeFolderMember(folder, app.key) }
+        if (settings.ios("applock")) {
+            val locked = app.key in settings.lockedApps
+            items += MenuItem(if (locked) "Remove Fingerprint Lock" else "Require Fingerprint") {
+                if (locked) AppLock.check(this, app.label) { settings.lockedApps = settings.lockedApps - app.key; toast("${app.label} unlocked") }
+                else { settings.lockedApps = settings.lockedApps + app.key; toast("${app.label} now needs your fingerprint") }
+            }
+        }
+        val quick = mutableListOf(MenuQuickAction("App Info", R.drawable.ic_qa_info) {
+            runCatching {
+                startActivity(Intent(SysSettings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+            Unit
+        })
+        if (isUninstallable(app.packageName)) quick += MenuQuickAction("Uninstall", R.drawable.ic_qa_trash, destructive = true) {
+            runCatching {
+                startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:${app.packageName}")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }.onFailure { toast("Android couldn't open the uninstall screen") }
+            Unit
+        }
+        quick += MenuQuickAction("Remove", R.drawable.ic_qa_remove) { removeFolderMember(folder, app.key) }
         quick += MenuQuickAction("Edit", R.drawable.ic_qa_edit) { enterEditMode() }
         showContextMenu(anchor, items, quick = quick)
     }
