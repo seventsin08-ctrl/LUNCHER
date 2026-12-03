@@ -21,6 +21,10 @@ class AirGlassDrawable : Drawable() {
     var phase = 0.5f
         set(v) { field = v; invalidateSelf() }
 
+    /** 0..1 brightness of the rainbow (breathes slowly while idle). */
+    var glow = 1f
+        set(v) { field = v; invalidateSelf() }
+
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
     private val shape = Path()
@@ -76,10 +80,10 @@ class AirGlassDrawable : Drawable() {
                 Color.argb(230, 140, 210, 255), Color.argb(210, 170, 120, 255), Color.TRANSPARENT),
             floatArrayOf(0f, 0.2f, 0.38f, 0.5f, 0.64f, 0.8f, 1f), Shader.TileMode.CLAMP)
         line.strokeWidth = maxOf(1.5f, h * 0.075f)
-        line.alpha = 150
+        line.alpha = (150 * glow).toInt().coerceIn(0, 255)
         c.drawPath(curve, line)
         line.strokeWidth = maxOf(1f, h * 0.028f)
-        line.alpha = 255
+        line.alpha = (255 * (0.6f + 0.4f * glow)).toInt().coerceIn(0, 255)
         c.drawPath(curve, line)
 
         // Faint reflection on the black dome.

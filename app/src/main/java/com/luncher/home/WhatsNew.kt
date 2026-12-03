@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        226 to listOf("🎨 Island symbols are drawn right into the island now (weather, calendar, steps, calories) — no more emoji",
+            "🌈 The Air Glass rainbow line drifts and breathes gently",
+            "🎵 Smoother opening and closing of the music player and other island panels",
+            "⏱ The small bubble on the right of the island: tap it to open what it holds (like the timer's Pause / +1 min / Cancel) and it shows the timer's countdown ring; hold it to swap"),
         225 to listOf("🫧 Air Glass island redone to match iPhone Air: a real glass orb — black dome, bright white glass bowl, curved rainbow horizon and glossy rim, drawn under the text"),
         224 to listOf("🫧 New island style: Air Glass — the iPhone Air glass bubble with a rainbow light streak",
             "📏 Island Size Presets: iPhone 14 Pro, iPhone Air, iPhone 18 Pro Max and iPad Pro M5, plus a wider size slider (60–150%) — everything inside resizes with it"),

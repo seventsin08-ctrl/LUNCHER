@@ -1028,7 +1028,9 @@ class MainActivity : Activity() {
     private val infoTicker = object : Runnable {
         override fun run() { updateInfoIsland(advance = true); updateGilbertMood(); maybeTalk(); checkSummary(); mainHandler.postDelayed(this, 10_000) }
     }
-    private fun infoIcon(key: String, e: String, bg: Int = 0) = infoIcons.getOrPut(key) { InfoViews.emoji(this, e, bg) }
+    // Drawn symbols that look built into the island; emoji only for anything without a symbol.
+    private fun infoIcon(key: String, e: String, bg: Int = 0) = infoIcons.getOrPut(key) {
+        IslandGlyphs.forEmoji(e, dp(48)) ?: InfoViews.emoji(this, e, bg) }
 
     private fun updateInfoIsland(advance: Boolean) {
         if (!::island.isInitialized) return

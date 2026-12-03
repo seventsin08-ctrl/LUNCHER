@@ -285,8 +285,21 @@ class DynamicIsland(
                 outlineProvider = object : ViewOutlineProvider() { override fun getOutline(view: View, outline: Outline) = outline.setOval(0, 0, view.width, view.height) }
                 clipToOutline = true },
                 FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
-            setOnClickListener { buzz(); cycle(1) }
+            // Tap: open what's in the bubble (e.g. the timer's Pause / +1 min / Cancel). Hold: swap it into the main island.
+            setOnClickListener { openSplit() }
+            setOnLongClickListener { buzz(); cycle(1); true }
         }.also { root.addView(it, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
+    }
+    private var splitId: String? = null
+    private fun openSplit() {
+        val list = visibleList()
+        val i = list.indexOfFirst { it.id == splitId }
+        buzz()
+        if (i < 0) { cycle(1); return }
+        index = i
+        refresh()
+        splitBubble.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration((140 * Motion.scale).toLong()).withEndAction { splitBubble.visibility = View.GONE }.start()
+        expand()
     }
 
     private fun updateSplit() {
@@ -300,7 +313,14 @@ class DynamicIsland(
             return
         }
         val other = list[(index.coerceIn(0, list.size - 1) + 1) % list.size]
-        val img = b.getChildAt(0) as ImageView
+        val img = (0 until b.childCount).map { b.getChildAt(it) }.last { it is ImageView } as ImageView
+        // A live ring (the timer's countdown) around the icon, when that activity has one.
+        if (splitId != other.id) {
+            splitId = other.id
+            (0 until b.childCount).map { b.getChildAt(it) }.filter { it !== img }.forEach { b.removeView(it) }
+            other.accessory?.let { acc -> b.addView(acc(act), 0, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER)) }
+            b.contentDescription = "${other.title}. Tap to open, hold to swap"
+        }
         if (other.icon != null) { img.setImageBitmap(other.icon); img.clearColorFilter() }
         else { img.setImageResource(other.iconRes); img.setColorFilter(other.iconTint) }
         val w = (if (targetW > 0) targetW else pill.width) * pill.scaleX
@@ -613,9 +633,10 @@ class DynamicIsland(
         if (airOn) {
             if (airGlass.visibility != View.VISIBLE) { airGlass.alpha = 0f; airGlass.visibility = View.VISIBLE }
             airGlass.animate().alpha(1f).setDuration((220 * Motion.scale).toLong()).start()
-            // The rainbow light glides across once whenever the island settles back.
-            if (!wasAir && !shimmering) shimmer()
+            // The rainbow light glides across once whenever the island settles back, then keeps drifting gently.
+            if (!wasAir && !shimmering) shimmer() else startDrift()
         } else if (airGlass.visibility == View.VISIBLE) {
+            stopDrift()
             airGlass.animate().alpha(0f).setDuration((140 * Motion.scale).toLong())
                 .withEndAction { if (!(style == "air" && !expanded && !toolsMode)) airGlass.visibility = View.GONE }.start()
         }
@@ -735,6 +756,8 @@ class DynamicIsland(
         if (!allow(a.id)) return
         transientIds += a.id
         putLocal(a)
+        // Air Glass: the rainbow sweeps across as the island turns into the notification.
+        if (style == "air" && !expanded && airGlass.visibility == View.VISIBLE) { stopDrift(); shimmer() }
         val ms = if (popupMs > 0) popupMs else millis
         pill.postDelayed({ if (activities[a.id] === a) removeLocal(a.id) }, ms)
     }
@@ -885,6 +908,25 @@ class DynamicIsland(
     }
     private var searching = false
     private var shimmering = false
+    /** The rainbow line drifts slowly back and forth (and breathes) while the Air orb is showing. */
+    private var drift: android.animation.ValueAnimator? = null
+    private fun startDrift() {
+        if (Motion.scale <= 0f || drift?.isRunning == true || shimmering) return
+        drift = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 5200
+            repeatCount = android.animation.ValueAnimator.INFINITE
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener {
+                if (!airGlass.isShown) return@addUpdateListener
+                val t = it.animatedValue as Float * 2f * Math.PI.toFloat()
+                airDrawable.phase = 0.5f + 0.32f * kotlin.math.sin(t)
+                airDrawable.glow = 0.75f + 0.25f * kotlin.math.sin(t * 2f + 1f)
+                airGlass.invalidate()
+            }
+            start()
+        }
+    }
+    private fun stopDrift() { drift?.cancel(); drift = null; airDrawable.glow = 1f }
     private fun shimmer() {
         if (Motion.scale <= 0f) { airDrawable.phase = 0.5f; return }
         shimmering = true
@@ -893,7 +935,7 @@ class DynamicIsland(
             interpolator = android.view.animation.DecelerateInterpolator(1.6f)
             addUpdateListener { airDrawable.phase = it.animatedValue as Float; airGlass.invalidate() }
             addListener(object : android.animation.AnimatorListenerAdapter() {
-                override fun onAnimationEnd(a: android.animation.Animator) { shimmering = false }
+                override fun onAnimationEnd(a: android.animation.Animator) { shimmering = false; if (airGlass.visibility == View.VISIBLE) startDrift() }
             })
             start()
         }
@@ -1590,10 +1632,11 @@ class DynamicIsland(
         bindExpanded(a)
         Motion.scaleTo(pill, 1f, Motion.FLUID)
         pill.animate().translationX(0f).setDuration((260 * Motion.scale).toLong()).start()
-        compact.animate().alpha(0f).setDuration(160).start()
+        compact.animate().alpha(0f).setDuration((140 * Motion.scale).toLong()).withLayer().start()
         expandedView.visibility = View.VISIBLE
         expandedView.alpha = 0f
-        expandedView.animate().alpha(1f).setStartDelay(90).setDuration(260).start()
+        expandedView.animate().alpha(1f).setStartDelay((70 * Motion.scale).toLong()).setDuration((300 * Motion.scale).toLong())
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).withLayer().start()
         expandedView.measure(
             View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -1627,8 +1670,13 @@ class DynamicIsland(
         catcher?.let { root.removeView(it) }
         catcher = null
         expandedView.animate().cancel()
-        expandedView.visibility = View.GONE
-        compact.animate().alpha(1f).setDuration(if (animate) 180 else 0).start()
+        if (animate && Motion.scale > 0f) {
+            expandedView.animate().alpha(0f).setStartDelay(0).setDuration((120 * Motion.scale).toLong()).withLayer()
+                .withEndAction { if (!expanded) expandedView.visibility = View.GONE }.start()
+        } else expandedView.visibility = View.GONE
+        compact.alpha = 0f
+        compact.animate().alpha(1f).setStartDelay(if (animate) (90 * Motion.scale).toLong() else 0)
+            .setDuration(if (animate) (220 * Motion.scale).toLong() else 0).withLayer().start()
         Motion.scaleTo(pill, sizeScale, Motion.FLUID)
         pill.animate().translationX(offsetX).setDuration((260 * Motion.scale).toLong()).start()
         val cur = current()
