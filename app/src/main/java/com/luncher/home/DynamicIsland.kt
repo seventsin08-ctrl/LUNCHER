@@ -1953,20 +1953,33 @@ class DynamicIsland(
 
     /** iPhone-style expanded Now Playing: artwork, title, progress and controls. */
     private fun bindMusic(a: IslandActivity, m: IslandMedia) {
+        lyricsSqueezed = false
         expandedView.setPadding(dp(22), dp(20), dp(22), dp(14))
         // Spotify / ArchiveTune look: the album art, blurred, glowing behind the player.
-        val glowArt = blurredArt(a.icon)?.let { b ->
+        val glowBmp = blurredArt(a.icon)
+        val glowArt = glowBmp?.let { b ->
             // Air Glass: a softer art glow so the song-coloured glass and its bright lip show through.
-            android.graphics.drawable.BitmapDrawable(act.resources, b).apply { alpha = if (style == "air") 60 else 110 }
+            val artAlpha = if (style == "air") 60 else 110
+            val art = android.graphics.drawable.BitmapDrawable(act.resources, b).apply { alpha = artAlpha }
+            // A dark scrim on its own layer, just strong enough that white text stays readable
+            // (about 4.5:1) over the brightest band of this cover — bright art no longer washes it out.
+            val k = PlayerContrast.scrimFor(ArtCache.brightest, artAlpha / 255.0)
+            val top = (255 * minOf(0.9, k + 0.08)).toInt(); val bottom = (255 * k).toInt()
+            val scrim = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(Color.argb(top, 0, 0, 0), Color.argb(bottom, 0, 0, 0)))
+            android.graphics.drawable.LayerDrawable(arrayOf(art, scrim))
         }
-        val old = prevArtBg as? android.graphics.drawable.BitmapDrawable
-            ?: (prevArtBg as? android.graphics.drawable.TransitionDrawable)?.let { it.getDrawable(it.numberOfLayers - 1) as? android.graphics.drawable.BitmapDrawable }
+        val old = prevArtBg
+        val oldBmp = prevArtBmp
         prevArtBg = null
-        // New song while the player is open: the old art glow melts into the new one.
-        expandedView.background = if (glowArt != null && old != null && old.bitmap !== glowArt.bitmap && Motion.scale > 0f)
-            android.graphics.drawable.TransitionDrawable(arrayOf(old, glowArt)).apply {
-                isCrossFadeEnabled = true; startTransition((750 * Motion.scale).toInt()) }
+        // New song while the player is open: the old art glow melts into the new one (only when the
+        // art really changed — the same song's updates keep the background as it is).
+        expandedView.background = if (glowArt != null && old != null && oldBmp != null && oldBmp !== glowBmp && Motion.scale > 0f)
+            android.graphics.drawable.TransitionDrawable(arrayOf(old.let { (it as? android.graphics.drawable.TransitionDrawable)
+                ?.getDrawable(it.numberOfLayers - 1) ?: it }, glowArt)).apply {
+                isCrossFadeEnabled = true; startTransition((220 * Motion.scale).toInt()) }
         else glowArt
+        prevArtBmp = glowBmp
         expandedView.clipToOutline = true
         expandedView.outlineProvider = object : ViewOutlineProvider() {
             override fun getOutline(view: View, outline: Outline) = outline.setRoundRect(0, 0, view.width, view.height, dp(40).toFloat())
@@ -2003,9 +2016,12 @@ class DynamicIsland(
             ellipsize = TextUtils.TruncateAt.END
         })
         texts.addView(TextView(act).apply {
-            text = a.subtitle; setTextColor(0x99FFFFFF.toInt()); textSize = 16f; maxLines = 1
+            // Artist: lighter weight than the title but bright enough to read over any cover.
+            text = a.subtitle; setTextColor(0xD0FFFFFF.toInt()); textSize = 16f; maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         })
+        // Screen readers get the full names even when they're cut short on screen.
+        texts.contentDescription = "${a.title}, ${a.subtitle}"
         head.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(14) })
         // Tap the song title to open the music app itself.
         a.open?.let { openApp -> texts.setOnClickListener { buzz(); collapse(); openApp() } }
@@ -2014,7 +2030,7 @@ class DynamicIsland(
             text = "♫"; textSize = 18f; gravity = Gravity.CENTER
             fun paint() {
                 setTextColor(if (beatsOn) Color.BLACK else Color.WHITE)
-                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (beatsOn) Color.WHITE else 0x33FFFFFF) }
+                background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (beatsOn) Color.WHITE else 0x4DFFFFFF) }
                 contentDescription = if (beatsOn) "Beat animation on" else "Beat animation off"
             }
             paint()
@@ -2089,13 +2105,14 @@ class DynamicIsland(
                 if (!expanded || cur == null || cur.id != a.id || cur.title != a.title) return
                 val m = cur.media ?: return
                 val pos = m.position().coerceIn(0, if (m.duration > 0) m.duration else Long.MAX_VALUE)
-                elapsed.text = fmtTime(pos)
+                fmtTime(pos).let { if (elapsed.text?.toString() != it) elapsed.text = it }
                 if (m.duration > 0) bar.fraction = pos.toFloat() / m.duration
                 if (lyr != null) {
                     val song = Lyrics.cached(a.title, a.subtitle)
                     if (song != null) {
                         // Lyrics found: the open island grows to fit them.
-                        if (lyr.visibility != View.VISIBLE) { lyr.visibility = View.VISIBLE; pill.post { relayoutExpanded() } }
+                        // (Unless the screen is too short for them: then they stay folded away.)
+                        if (lyr.visibility != View.VISIBLE && !lyricsSqueezed) { lyr.visibility = View.VISIBLE; pill.post { relayoutExpanded() } }
                         lyr.show(song, pos)
                     } else Lyrics.fetch(a.title, a.subtitle, m.duration) { }
                 }
@@ -2117,13 +2134,42 @@ class DynamicIsland(
         // island back up to the player's size (a big empty box with just the lyric line in it).
         if (!expanded || quickMode) return
         val a = current() ?: return
-        expandedView.measure(View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
-        animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
+        animateSize(expandedW(), measureOpen(), dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
+    }
+
+    /** Set when the player's lyrics were folded away because the screen is too short for them. */
+    private var lyricsSqueezed = false
+    /** The open island may use about half the screen height (so it never buries the app below). */
+    private fun maxOpenH(): Int {
+        val h = if (!overlayMode && root.height > 0) root.height else act.resources.displayMetrics.heightPixels
+        return (h * 0.52f).toInt()
+    }
+    /**
+     * Measures the open content at its width. If it's taller than the safe part of the screen
+     * (sideways, split screen, big text), the optional lyrics fold away first; the song, timeline and
+     * controls always stay.
+     */
+    private fun measureOpen(): Int {
+        fun m(): Int {
+            expandedView.measure(View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            return expandedView.measuredHeight
+        }
+        var h = m()
+        if (h > maxOpenH()) {
+            for (i in 0 until expandedView.childCount) {
+                val c = expandedView.getChildAt(i)
+                if (c is LyricsView && c.visibility == View.VISIBLE) { c.visibility = View.GONE; lyricsSqueezed = true }
+            }
+            h = m()
+        }
+        return h
     }
 
     /** The open player's art glow before a rebuild, so a new song's glow can cross-fade in. */
     private var prevArtBg: android.graphics.drawable.Drawable? = null
+    /** The blurred art bitmap behind the player now (cached per track, see ArtCache). */
+    private var prevArtBmp: Bitmap? = null
     private fun bindExpanded(a: IslandActivity) {
         bindExpandedInner(a)
         // Fit the box to what's inside (a panel swapped in used to keep the previous panel's height).
@@ -2214,11 +2260,7 @@ class DynamicIsland(
         expandedView.animate().alpha(1f).setStartDelay(0).setDuration((200 * Motion.scale).toLong())
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).withLayer()
             .withEndAction { if (gen == transitionGen && expanded) expandedView.alpha = 1f }.start()
-        expandedView.measure(
-            View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
-        )
-        animateSize(expandedW(), expandedView.measuredHeight, dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
+        animateSize(expandedW(), measureOpen(), dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
         // A little 3D tilt as it opens, and the contents tip in one after another.
         cascade(expandedView)
         // Tap anywhere else to fold it back.

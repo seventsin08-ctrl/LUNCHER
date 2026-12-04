@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        242 to listOf(
+            "Music player stays readable over bright album art: a soft dark layer adapts to each cover",
+            "No more background flash in the player when the song updates — it only fades when the art really changes",
+            "The open player never takes more than about half the screen; on short screens the lyrics fold away first",
+            "Brighter artist name and Beat button in the player"
+        ),
         241 to listOf(
             "Flashlight in the Dynamic Island: tap it to open a tall light control with a glowing beam",
             "Drag the beam to change flashlight strength (Android 13+ phones that support it); on/off everywhere else",

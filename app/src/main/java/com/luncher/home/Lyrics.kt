@@ -203,9 +203,37 @@ class LyricsView(ctx: android.content.Context, private val big: Boolean = false)
 
 /** A soft, very blurred copy of the album art for player backgrounds (works on every Android version). */
 fun blurredArt(src: android.graphics.Bitmap?): android.graphics.Bitmap? = src?.let {
-    runCatching {
-        val small = android.graphics.Bitmap.createScaledBitmap(it, 12, 12, true)
-        val mid = android.graphics.Bitmap.createScaledBitmap(small, 48, 48, true)
-        android.graphics.Bitmap.createScaledBitmap(mid, 160, 160, true)
-    }.getOrNull()
+    // Cached per track: music apps resend the same art on every update, and a fresh blur each time
+    // made the player cross-fade its background (a flash) even though the song hadn't changed.
+    ArtCache.blur(it)
+}
+
+/** One blurred copy and brightness reading per album art (the last one), reused across updates. */
+object ArtCache {
+    private var src: android.graphics.Bitmap? = null
+    private var blurred: android.graphics.Bitmap? = null
+    /** Luminance of the brightest band (rows) of the art, 0..1 — what the text has to stand out from. */
+    var brightest = 0.0
+        private set
+
+    private fun same(a: android.graphics.Bitmap?, b: android.graphics.Bitmap): Boolean = a != null &&
+        (a === b || (!a.isRecycled && !b.isRecycled && a.width == b.width && a.height == b.height &&
+            runCatching { a.sameAs(b) }.getOrDefault(false)))
+
+    fun blur(it: android.graphics.Bitmap): android.graphics.Bitmap? {
+        if (same(src, it)) return blurred
+        return runCatching {
+            val small = android.graphics.Bitmap.createScaledBitmap(it, 12, 12, true)
+            val mid = android.graphics.Bitmap.createScaledBitmap(small, 48, 48, true)
+            val out = android.graphics.Bitmap.createScaledBitmap(mid, 160, 160, true)
+            var best = 0.0
+            for (y in 0 until 12) {
+                var row = 0.0
+                for (x in 0 until 12) row += PlayerContrast.luminance(small.getPixel(x, y))
+                best = maxOf(best, row / 12)
+            }
+            src = it; blurred = out; brightest = best
+            out
+        }.getOrNull()
+    }
 }
