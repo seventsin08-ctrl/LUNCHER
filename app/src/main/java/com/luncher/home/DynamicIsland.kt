@@ -57,7 +57,12 @@ class IslandActivity(
     /** Compact: put the live accessory (e.g. the timer ring) on the left instead of the icon and title. */
     val ringLeft: Boolean = false,
     /** Expanded: a progress line runs around the island's edge (0..1 left), like the iPhone timer. */
-    val border: (() -> Float)? = null
+    val border: (() -> Float)? = null,
+    /**
+     * Width of the open island for this activity in dp (0 = the usual wide panel). Each activity
+     * opens into its own shape: the flashlight tall and narrow, the timer wide and shallow…
+     */
+    val expandWDp: Int = 0
 )
 
 /** A function for the island's side bubble: what it shows (at a given size in px) and what a tap does. */
@@ -253,6 +258,8 @@ class DynamicIsland(
     }
     private val icon = ImageView(act).apply { scaleType = ImageView.ScaleType.CENTER_CROP }
     private val label = TextView(act).apply {
+        // Tabular digits: a ticking timer or step count keeps the same width (the island doesn't twitch).
+        fontFeatureSettings = "tnum"
         setTextColor(Color.WHITE)
         textSize = 13f
         typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
@@ -260,6 +267,7 @@ class DynamicIsland(
         ellipsize = TextUtils.TruncateAt.END
     }
     private val trailing = TextView(act).apply {
+        fontFeatureSettings = "tnum"
         textSize = 13f
         typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         maxLines = 1
@@ -1061,7 +1069,7 @@ class DynamicIsland(
     /** Is the island on screen right now? */
     fun shownNow() = pill.visibility == View.VISIBLE
     /** Width of the open panel in px (the over-apps window keeps room for it). */
-    fun expandedWidthPx() = expandedW()
+    fun expandedWidthPx() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372))
 
     fun snapshot(): List<IslandActivity> = activities.values.toList()
 
@@ -2222,7 +2230,10 @@ class DynamicIsland(
     }
 
     /** iPhone 17 Pro Max proportions: a little inset from both edges, never wider than ~372dp. */
-    private fun expandedW() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372)).also { w ->
+    private fun expandedW() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372)).let { full ->
+        val want = current()?.expandWDp ?: 0
+        if (expanded && want > 0) minOf(full, dp(want)) else full
+    }.also { w ->
         // The contents are laid out once at the final width and revealed as the island grows, so
         // nothing re-wraps or re-ellipsizes on every frame (that was a big part of the stutter).
         (expandedView.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->

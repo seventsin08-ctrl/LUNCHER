@@ -51,12 +51,31 @@ object TimerState {
         private set
     val paused get() = pausedLeft > 0 && endAt == 0L
 
-    val running get() = endAt > System.currentTimeMillis()
-    val remaining get() = (endAt - System.currentTimeMillis()).coerceAtLeast(0L)
+    /**
+     * The deadline on the monotonic clock (elapsedRealtime), so changing the phone's time or time
+     * zone can't make the countdown jump. 0 = unknown (e.g. after a restart of the phone): then the
+     * wall-clock deadline is used.
+     */
+    private var endElapsed = 0L
+    private fun nowEl() = android.os.SystemClock.elapsedRealtime()
+    /** When this boot started on the wall clock (to tell if a saved monotonic deadline is still valid). */
+    private fun bootWall() = System.currentTimeMillis() - nowEl()
+    private fun mark() { endElapsed = if (endAt > 0L) nowEl() + (endAt - System.currentTimeMillis()) else 0L }
+
+    val remaining get() = when {
+        endAt == 0L -> 0L
+        endElapsed > 0L -> (endElapsed - nowEl()).coerceAtLeast(0L)
+        else -> (endAt - System.currentTimeMillis()).coerceAtLeast(0L)
+    }
+    val running get() = endAt != 0L && remaining > 0L
 
     fun load(ctx: Context) {
         val p = ctx.getSharedPreferences("luncher", Context.MODE_PRIVATE)
         endAt = p.getLong(KEY_END, 0L); total = p.getLong(KEY_TOTAL, 0L); pausedLeft = p.getLong("timer_paused", 0L)
+        // Same boot (start time within a few seconds): the saved monotonic deadline still holds.
+        val el = p.getLong("timer_end_el", 0L)
+        endElapsed = if (endAt != 0L && el > 0L && kotlin.math.abs(p.getLong("timer_boot", 0L) - bootWall()) < 10_000L) el
+            else { mark(); endElapsed }
         if (running) handler.post(ticker)
     }
 
@@ -64,6 +83,7 @@ object TimerState {
         total = minutes * 60_000L
         pausedLeft = 0L
         endAt = System.currentTimeMillis() + total
+        endElapsed = nowEl() + total
         save(ctx)
         // Hand the alarm to the system Clock app so it rings even if we're not running.
         runCatching {
@@ -81,7 +101,7 @@ object TimerState {
     fun pause(ctx: Context) {
         if (!running) return
         pausedLeft = remaining
-        endAt = 0L
+        endAt = 0L; endElapsed = 0L
         save(ctx)
         runCatching {
             ctx.startActivity(Intent("android.intent.action.DISMISS_TIMER")
@@ -96,6 +116,7 @@ object TimerState {
         val left = pausedLeft
         pausedLeft = 0L
         endAt = System.currentTimeMillis() + left
+        endElapsed = nowEl() + left
         save(ctx)
         runCatching {
             ctx.startActivity(Intent(AlarmClock.ACTION_SET_TIMER)
@@ -114,7 +135,7 @@ object TimerState {
     }
 
     fun cancel(ctx: Context) {
-        endAt = 0L; total = 0L; pausedLeft = 0L
+        endAt = 0L; endElapsed = 0L; total = 0L; pausedLeft = 0L
         save(ctx)
         // Ask the Clock app to dismiss its timer too (supported on many phones).
         runCatching {
@@ -126,7 +147,8 @@ object TimerState {
 
     private fun save(ctx: Context) {
         ctx.getSharedPreferences("luncher", Context.MODE_PRIVATE).edit()
-            .putLong(KEY_END, endAt).putLong(KEY_TOTAL, total).putLong("timer_paused", pausedLeft).apply()
+            .putLong(KEY_END, endAt).putLong(KEY_TOTAL, total).putLong("timer_paused", pausedLeft)
+            .putLong("timer_end_el", endElapsed).putLong("timer_boot", bootWall()).apply()
     }
 
     fun format(ms: Long): String {

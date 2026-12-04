@@ -1315,11 +1315,17 @@ class MainActivity : Activity() {
             override fun run() {
                 val paused = TimerState.paused
                 val left = if (paused) TimerState.pausedLeft else TimerState.remaining
-                big.text = TimerState.format(left)
-                sub.text = if (paused) "Paused" else "Timer"
-                ends.text = fmt.format(java.util.Date(System.currentTimeMillis() + left))
+                // Only touch the text when the seconds actually change (no relayout four times a second).
+                fun TextView.put(v: String) { if (text?.toString() != v) text = v }
+                big.put(TimerState.format(left))
+                sub.put(if (paused) "Paused" else "Timer")
+                ends.put(fmt.format(java.util.Date(System.currentTimeMillis() + left)))
                 ringRow.alpha = if (paused) 0.4f else 1f
-                (pauseBtn.getChildAt(0) as TimerGlyph).apply { val k = if (paused) "play" else "pause"; if (kind != k) { kind = k; invalidate() } }
+                (pauseBtn.getChildAt(0) as TimerGlyph).apply {
+                    val k = if (paused) "play" else "pause"
+                    // Pause ↔ play swaps with a small local pop on the button only.
+                    if (kind != k) { kind = k; invalidate(); Motion.scaleTo(this, 1f, Motion.BOUNCY, start = 0.6f) }
+                }
                 if (isAttachedToWindow) postDelayed(this, 250L)
             }
         }
@@ -1938,18 +1944,38 @@ class MainActivity : Activity() {
     }
 
     private val torchCallback = object : android.hardware.camera2.CameraManager.TorchCallback() {
-        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) { torchOn = enabled }
+        override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+            if (cameraId != TorchLink.cameraId(this@MainActivity)) return
+            torchOn = enabled
+            TorchLink.confirmed(enabled)
+            refreshTorchIsland()
+        }
+        override fun onTorchStrengthLevelChanged(cameraId: String, newStrengthLevel: Int) {
+            if (cameraId == TorchLink.cameraId(this@MainActivity)) TorchLink.confirmedLevel(newStrengthLevel)
+        }
     }
 
-    private fun setTorch(on: Boolean) {
-        val cm = getSystemService(android.hardware.camera2.CameraManager::class.java) ?: return
-        runCatching {
-            val id = cm.cameraIdList.firstOrNull {
-                cm.getCameraCharacteristics(it).get(android.hardware.camera2.CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
-            } ?: return
-            cm.setTorchMode(id, on)
-            torchOn = on
-        }
+    /** Returns false if the phone refused (no flashlight, camera in use…). The state shown comes from the callback. */
+    private fun setTorch(on: Boolean): Boolean {
+        val cm = getSystemService(android.hardware.camera2.CameraManager::class.java) ?: return false
+        val id = TorchLink.cameraId(this) ?: return false
+        return runCatching { cm.setTorchMode(id, on); torchOn = on }.isSuccess
+    }
+
+    /**
+     * Flashlight in the Dynamic Island while it's on (confirmed by the phone). Opens into a tall,
+     * narrow light control. When it goes off, the beam fades first, then the activity leaves.
+     */
+    private val torchGone = Runnable { if (!TorchLink.on && ::island.isInitialized) island.remove("torch") }
+    private fun refreshTorchIsland() {
+        if (!::island.isInitialized) return
+        mainHandler.removeCallbacks(torchGone)
+        if (!TorchLink.on) { mainHandler.postDelayed(torchGone, (220 * Motion.scale).toLong()); return }
+        island.put(IslandActivity("torch", null, R.drawable.ic_cc_flashlight, Color.WHITE, "Flashlight", "On", "On",
+            false, 0xFFFFD60A.toInt(),
+            listOf("Turn Off" to { setTorch(false); Unit }),
+            custom = { a -> TorchPanel(a, { on -> setTorch(on) }, { collapseIslands() }) },
+            expandWDp = 200))
     }
 
     /** The oblong island's tools when nothing is playing. */
@@ -3627,7 +3653,7 @@ class MainActivity : Activity() {
                 // Auto Smart Stack (feature 16): shows what matters right now.
                 if (settings.ios("smartstack")) stack.smartPick = { cur ->
                     Ios.stackPick(java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY),
-                        TimerState.endAt > System.currentTimeMillis(), batteryLevel, batteryCharging, cur)
+                        TimerState.running, batteryLevel, batteryCharging, cur)
                 }
                 widgetFrame(stack, "Smart Stack", { }, null, remove)
             }
@@ -7489,7 +7515,7 @@ class MainActivity : Activity() {
                     if (total <= 0) 0f else (if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining).toFloat() / total }))
         } else {
             island.remove("timer")
-            val ranOut = TimerState.endAt in 1..System.currentTimeMillis()
+            val ranOut = TimerState.endAt != 0L && TimerState.remaining == 0L
             if (timerWasRunning && !ranOut) timerWasRunning = false
             if (timerWasRunning) {
                 timerWasRunning = false

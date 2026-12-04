@@ -21,6 +21,15 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        241 to listOf(
+            "Flashlight in the Dynamic Island: tap it to open a tall light control with a glowing beam",
+            "Drag the beam to change flashlight strength (Android 13+ phones that support it); on/off everywhere else",
+            "The island only shows the flashlight as on when the phone confirms it",
+            "Each activity opens into its own shape: flashlight tall and narrow, timer wide and shallow",
+            "Timers keep exact time even if the phone's clock or time zone changes",
+            "Timer and step digits keep a steady width so the island doesn't twitch every second",
+            "Pause and play swap with a small pop on the button"
+        ),
         240 to listOf(
             "The red notification badge on the round island sits on its edge like an iPhone app badge — no longer cut off",
             "The badge pops in when it appears and bumps when the number changes",

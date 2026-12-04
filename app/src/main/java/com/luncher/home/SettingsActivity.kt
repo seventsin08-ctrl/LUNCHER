@@ -948,6 +948,7 @@ class SettingsActivity : Activity() {
         for ((type, label, sub) in listOf(
             Triple("music", "Now Playing", "Song, artwork and playback controls"),
             Triple("timer", "Timers", "Live countdown and “Timer done”"),
+            Triple("torch", "Flashlight", "When the flashlight is on: tap to open its light control (strength if your phone supports it)"),
             Triple("charging", "Charging", "Battery level when you plug in"),
             Triple("focus", "Focus", "When a Focus mode turns on or off"),
             Triple("note", "Notifications", "New notifications pop up briefly")
