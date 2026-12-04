@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        240 to listOf(
+            "The red notification badge on the round island sits on its edge like an iPhone app badge — no longer cut off",
+            "The badge pops in when it appears and bumps when the number changes",
+            "Every Dynamic Island animation now follows your Animation Speed setting",
+            "Android's Remove Animations setting turns off the launcher's spring animations too",
+            "Quick actions open with the same smooth crossfade as the island"
+        ),
         239 to listOf(
             "The Dynamic Island no longer switches between Calendar and Tasks by itself every few seconds",
             "Swipe the island to the activity you want and it stays there (Settings › Keep What You Swipe To)",

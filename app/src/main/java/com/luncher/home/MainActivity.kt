@@ -452,7 +452,7 @@ class MainActivity : Activity() {
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AppWidgetHost(this, WIDGET_HOST_ID)
         applyStyleGlobals()
-        Motion.scale = settings.animScale
+        Motion.scale = motionScaleNow()
         useHighestRefreshRate()
         buildUi()
         setContentView(root)
@@ -1476,7 +1476,7 @@ class MainActivity : Activity() {
     }
 
     private fun applySettings() {
-        Motion.scale = settings.animScale
+        Motion.scale = motionScaleNow()
         if (::island.isInitialized) {
             island.enabled = settings.island
             island.popupMs = settings.islandPopupMs.toLong()
@@ -1819,6 +1819,13 @@ class MainActivity : Activity() {
             .setNegativeButton("Not now", null)
             .show()
     }
+
+    /**
+     * The launcher's animation speed: your Animation Speed setting, or none at all when Android's
+     * "Remove animations" (Accessibility) is on — springs included, which Android can't turn off itself.
+     */
+    private fun motionScaleNow(): Float =
+        if (!android.animation.ValueAnimator.areAnimatorsEnabled()) 0f else settings.animScale
 
     private fun detachOverlayIsland() {
         island.mirror = null

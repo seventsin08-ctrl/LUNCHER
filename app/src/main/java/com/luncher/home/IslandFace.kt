@@ -82,6 +82,8 @@ class IslandFace(ctx: Context) : View(ctx) {
     private var style = "orb"
     /** Held notifications: a little count bubble on Gilbert. */
     var badge = 0
+    /** False when the island draws the badge itself, outside its clipping (so it isn't cut off). */
+    var ownBadge = true
         set(v) { field = v; invalidate() }
     private val badgeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFF3B30.toInt() }
     private val badgeT = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textAlign = Paint.Align.CENTER; typeface = android.graphics.Typeface.DEFAULT_BOLD }
@@ -421,7 +423,7 @@ class IslandFace(ctx: Context) : View(ctx) {
         val w = width.toFloat(); val h = height.toFloat()
         if (style == "orb") {
             drawOrb(c, w, h)
-            if (badge > 0) drawBadge(c, w, h)
+            if (badge > 0 && ownBadge) drawBadge(c, w, h)
             val lg = logo
             if (lg != null && logoK > 0.02f) {
                 val ls = minOf(w, h) * 0.45f * logoK
@@ -492,7 +494,7 @@ class IslandFace(ctx: Context) : View(ctx) {
             val size = p.size * d * (0.55f + 0.45f * (depth + (1f - depth) * k)) * (if (p.part != 0) 1f + 0.25f * k else 1f)
             c.drawCircle(px, py, size, paint)
         }
-        if (badge > 0 && logoK < 0.5f) drawBadge(c, w, h)
+        if (badge > 0 && ownBadge && logoK < 0.5f) drawBadge(c, w, h)
         val lg = logo
         if (lg != null && logoK > 0.02f) {
             val ls = R * 1.15f * logoK

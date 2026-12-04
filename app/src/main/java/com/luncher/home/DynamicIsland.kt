@@ -138,6 +138,8 @@ class DynamicIsland(
         set(v) { field = v; refresh() }
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).roundToInt()
+    /** Every fixed-length island animation follows the Animation Speed setting (0 = off). */
+    private fun ms(v: Int): Long = (v * Motion.scale).toLong().coerceAtLeast(0L)
 
     private val pill = FrameLayout(act).apply {
         background = GradientDrawable().apply { setColor(Color.BLACK); cornerRadius = dp(20).toFloat() }
@@ -283,14 +285,45 @@ class DynamicIsland(
         visibility = View.GONE
     }
     /** The cute face  °~°  shown in a round island when nothing else is happening. */
-    private val face = IslandFace(act).apply { visibility = View.GONE }
+    private val face = IslandFace(act).apply { visibility = View.GONE; ownBadge = false }
+    /** Red notification badge, on top of the island (not clipped by it). */
+    private val badgeDot = IslandBadge(act).apply { visibility = View.GONE; scaleX = 1f; scaleY = 1f }
     var faceOn = false
     /** Gilbert's size in dp, and what tapping him does. */
     var faceSize = 46
     var onFaceTap: (() -> Unit)? = null
     fun configureFace(s: Settings) { face.configure(s); faceSize = s.gilbertSize; mirror?.configureFace(s); if (face.visibility == View.VISIBLE) refresh() }
     /** How many notifications Gilbert is holding (red bubble). */
-    fun setFaceBadge(n: Int) { face.badge = n; mirror?.setFaceBadge(n) }
+    fun setFaceBadge(n: Int) { face.badge = n; badgeDot.count = n; mirror?.setFaceBadge(n); placeBadge() }
+
+    /**
+     * Keeps the red badge on the island's top-right edge (at 45° on the round end, half outside it,
+     * like an iPhone app badge). Runs before each frame while it's showing; it follows the island's
+     * size, morph, position and scale.
+     */
+    private fun placeBadge() {
+        val show = badgeDot.count > 0 && !expanded && pill.visibility == View.VISIBLE &&
+            face.visibility == View.VISIBLE && pill.width > 0
+        val vis = if (show) View.VISIBLE else View.GONE
+        if (badgeDot.visibility != vis) badgeDot.visibility = vis
+        if (!show) return
+        val vw = (if (visW > 0) minOf(visW, pill.width) else pill.width).toFloat()
+        val vh = (if (visH > 0) minOf(visH, pill.height) else pill.height).toFloat()
+        val rad = minOf(vh / 2f, dp(40).toFloat())
+        // The right end's round corner, in the pill's own coordinates.
+        val lx = (pill.width + vw) / 2f - rad + rad * 0.7071f
+        val ly = rad - rad * 0.7071f
+        // Into the island's container, following the pill's movement and scale.
+        val px = pill.left + pill.translationX + pill.pivotX + (lx - pill.pivotX) * pill.scaleX
+        val py = pill.top + pill.translationY + pill.pivotY + (ly - pill.pivotY) * pill.scaleY
+        val bw = if (badgeDot.width > 0) badgeDot.width else badgeDot.measuredWidth
+        val bh = if (badgeDot.height > 0) badgeDot.height else badgeDot.measuredHeight
+        val nx = px - bw / 2f; val ny = py - bh / 2f
+        if (badgeDot.x != nx) badgeDot.x = nx
+        if (badgeDot.y != ny) badgeDot.y = ny
+        val a = face.alpha * pill.alpha
+        if (badgeDot.alpha != a) badgeDot.alpha = a
+    }
     /** Gilbert's feelings: a base mood, short reactions, and where he looks. */
     fun setFaceMood(m: String) { face.baseMood = m; mirror?.setFaceMood(m) }
     fun faceReact(m: String, ms: Long = 1800) { face.react(m, ms); mirror?.faceReact(m, ms) }
@@ -300,9 +333,9 @@ class DynamicIsland(
         if (show) {
             face.visibility = View.VISIBLE
             face.alpha = 0f; face.scaleX = 0.5f; face.scaleY = 0.5f
-            face.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(80).setDuration(320)
+            face.animate().alpha(1f).scaleX(1f).scaleY(1f).setStartDelay(ms(80)).setDuration(ms(320))
                 .setInterpolator(android.view.animation.OvershootInterpolator(1.5f)).start()
-        } else face.animate().alpha(0f).scaleX(0.5f).scaleY(0.5f).setDuration(140)
+        } else face.animate().alpha(0f).scaleX(0.5f).scaleY(0.5f).setDuration(ms(140))
             .withEndAction { face.visibility = View.GONE }.start()
     }
     /** Pop an app's logo in the round island (new message, notification, app update…). */
@@ -324,7 +357,7 @@ class DynamicIsland(
     }
     private val hideBubble: Runnable = Runnable {
         if (bubble.visibility == View.VISIBLE)
-            bubble.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(180).withEndAction { bubble.visibility = View.GONE }.start()
+            bubble.animate().alpha(0f).scaleX(0.85f).scaleY(0.85f).setDuration(ms(180)).withEndAction { bubble.visibility = View.GONE }.start()
     }
 
     /** Gilbert says something in a little bubble under the island. */
@@ -338,7 +371,7 @@ class DynamicIsland(
         bubble.pivotY = 0f
         bubble.visibility = View.VISIBLE
         bubble.alpha = 0f; bubble.scaleX = 0.6f; bubble.scaleY = 0.6f; bubble.translationY = -dp(8).toFloat()
-        bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(320)
+        bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).translationY(0f).setDuration(ms(320))
             .setInterpolator(android.view.animation.OvershootInterpolator(1.4f)).start()
         if (!overlayMode) SoundFX.play(act, "chirp")
         bubble.removeCallbacks(hideBubble)
@@ -576,7 +609,7 @@ class DynamicIsland(
             if (b.visibility == View.VISIBLE && !sideHiding) {
                 sideHiding = true
                 Motion.cancel(b)
-                b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(160)
+                b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(ms(160))
                     .withEndAction { if (sideHiding) { b.visibility = View.GONE; sideHiding = false } }.start()
             }
             return
@@ -645,7 +678,7 @@ class DynamicIsland(
     private val hideHeld = Runnable {
         val row = heldRow
         if (row.visibility == View.VISIBLE)
-            row.animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(220).withEndAction { row.visibility = View.GONE; updateSplit() }.start()
+            row.animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(ms(220)).withEndAction { row.visibility = View.GONE; updateSplit() }.start()
     }
 
     fun setHeld(items: List<Triple<android.graphics.Bitmap?, Int, String>>) {
@@ -687,7 +720,7 @@ class DynamicIsland(
         if (show) {
             row.animate().cancel()
             row.visibility = View.VISIBLE; row.alpha = 0f; row.scaleX = 0.6f; row.scaleY = 0.6f
-            row.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
+            row.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(ms(260)).setInterpolator(android.view.animation.OvershootInterpolator(1.3f)).start()
             pill.postDelayed(hideHeld, 5000)
         } else row.visibility = View.GONE
         row.post { positionSide() }
@@ -710,7 +743,7 @@ class DynamicIsland(
         // Right of the island; if there's no room there, on its left.
         var tx = pill.translationX + w / 2f + dp(8) + rw / 2f
         if (sw / 2f + tx + rw / 2f > sw - dp(6)) tx = pill.translationX - w / 2f - dp(8) - rw / 2f
-        row.animate().translationX(tx).setDuration(220).start()
+        row.animate().translationX(tx).setDuration(ms(220)).start()
     }
 
     /** The oblong tool strip shown when idle. */
@@ -747,6 +780,10 @@ class DynamicIsland(
         pill.addView(face, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         pill.addView(edge, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         root.addView(pill, FrameLayout.LayoutParams(dp(120), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
+        badgeDot.elevation = pill.elevation + dp(1)
+        root.addView(badgeDot, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.TOP or Gravity.START))
+        // Follow the island every frame it draws (cheap: only moves the badge when something changed).
+        pill.viewTreeObserver.addOnPreDrawListener { if (badgeDot.count > 0 || badgeDot.visibility == View.VISIBLE) placeBadge(); true }
 
         val detector = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
@@ -1280,7 +1317,7 @@ class DynamicIsland(
         pill.animate().cancel()
         if (pill.visibility != View.VISIBLE) return
         pill.animate().alpha(if (on) 0f else 1f).scaleX(sizeScale * (if (on) 0.9f else 1f)).scaleY(sizeScale * (if (on) 0.9f else 1f))
-            .setDuration((if (on) 180L else 280L)).start()
+            .setDuration(ms(if (on) 180 else 280)).start()
         pill.isEnabled = !on
     }
     private var searching = false
@@ -1617,7 +1654,7 @@ class DynamicIsland(
     private fun showTools(show: Boolean) {
         if (!show) {
             leaveToolsLook()
-            if (toolsRow.visibility == View.VISIBLE) toolsRow.animate().alpha(0f).setDuration(120)
+            if (toolsRow.visibility == View.VISIBLE) toolsRow.animate().alpha(0f).setDuration(ms(120))
                 .withEndAction { toolsRow.visibility = View.GONE }.start()
             return
         }
@@ -1634,9 +1671,9 @@ class DynamicIsland(
                 contentDescription = q.label
                 setOnClickListener { v ->
                     buzz()
-                    v.animate().scaleX(0.8f).scaleY(0.8f).setDuration(80).withEndAction { Motion.scaleTo(v, 1f, Motion.BOUNCY) }.start()
+                    v.animate().scaleX(0.8f).scaleY(0.8f).setDuration(ms(80)).withEndAction { Motion.scaleTo(v, 1f, Motion.BOUNCY) }.start()
                     // The gear spins as it opens the launcher settings.
-                    if (q.label == "Settings") (v as? FrameLayout)?.getChildAt(0)?.animate()?.rotationBy(360f)?.setDuration(520)
+                    if (q.label == "Settings") (v as? FrameLayout)?.getChildAt(0)?.animate()?.rotationBy(360f)?.setDuration(ms(520))
                         ?.setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f))?.start()
                     q.onTap()
                     v.postDelayed({ if (toolsRow.visibility == View.VISIBLE && !expanded) showTools(true) }, 600)
@@ -1651,11 +1688,11 @@ class DynamicIsland(
         if (toolsRow.visibility != View.VISIBLE) {
             toolsRow.visibility = View.VISIBLE
             toolsRow.alpha = 0f
-            toolsRow.animate().alpha(1f).setStartDelay(80).setDuration(220).start()
+            toolsRow.animate().alpha(1f).setStartDelay(ms(80)).setDuration(ms(220)).start()
             for (i in 0 until toolsRow.childCount) {
                 val c = toolsRow.getChildAt(i)
                 c.scaleX = 0.5f; c.scaleY = 0.5f
-                c.animate().scaleX(1f).scaleY(1f).setStartDelay(100L + i * 30L).setDuration(260)
+                c.animate().scaleX(1f).scaleY(1f).setStartDelay(100L + i * 30L).setDuration(ms(260))
                     .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
             }
         }
@@ -1671,10 +1708,13 @@ class DynamicIsland(
         showFace(false)
         showTools(false)
         bindQuick(acts)
-        compact.animate().alpha(0f).setDuration(160).start()
-        expandedView.visibility = View.VISIBLE
-        expandedView.alpha = 0f
-        expandedView.animate().alpha(1f).setStartDelay(90).setDuration(220).start()
+        // Same overlapping crossfade as opening the island: never an empty shell.
+        ++transitionGen
+        compact.animate().cancel()
+        compact.animate().alpha(0f).setStartDelay(0).setDuration(ms(120)).start()
+        expandedView.animate().cancel()
+        if (expandedView.visibility != View.VISIBLE) { expandedView.alpha = 0f; expandedView.visibility = View.VISIBLE }
+        expandedView.animate().alpha(1f).setStartDelay(0).setDuration(ms(200)).start()
         expandedView.measure(
             View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -1702,7 +1742,7 @@ class DynamicIsland(
                 contentDescription = q.label
                 setOnClickListener { v ->
                     buzz()
-                    v.animate().scaleX(0.82f).scaleY(0.82f).setDuration(80).withEndAction { Motion.scaleTo(v, 1f, Motion.BOUNCY) }.start()
+                    v.animate().scaleX(0.82f).scaleY(0.82f).setDuration(ms(80)).withEndAction { Motion.scaleTo(v, 1f, Motion.BOUNCY) }.start()
                     q.onTap()
                     v.postDelayed({ if (quickMode) bindQuick(quickActions?.invoke() ?: acts) }, 220)
                 }
@@ -1822,12 +1862,12 @@ class DynamicIsland(
                 expArt?.let { v ->
                     v.animate().cancel()
                     v.scaleX = 1f + 0.06f * s; v.scaleY = 1f + 0.06f * s
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(ms(260)).setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
                 }
             } else if (widthSpring?.isRunning != true) {
                 val k = sizeScale * (1f + 0.045f * s)
                 pill.scaleX = k; pill.scaleY = k
-                pill.animate().scaleX(sizeScale).scaleY(sizeScale).setDuration(240)
+                pill.animate().scaleX(sizeScale).scaleY(sizeScale).setDuration(ms(240))
                     .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
             }
         }
@@ -1876,10 +1916,10 @@ class DynamicIsland(
                     if (label.text.toString() != show) {
                         // Old line drifts up and out, the new one rises in — no jump.
                         label.animate().cancel()
-                        label.animate().alpha(0f).translationY(-dp(5).toFloat()).setDuration(120).withEndAction {
+                        label.animate().alpha(0f).translationY(-dp(5).toFloat()).setDuration(ms(120)).withEndAction {
                             label.text = show
                             label.translationY = dp(6).toFloat()
-                            label.animate().alpha(1f).translationY(0f).setDuration(320)
+                            label.animate().alpha(1f).translationY(0f).setDuration(ms(320))
                                 .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0f, 0f, 1f)).start()
                             blurIn(label)
                             // Grow / shrink smoothly so the whole line fits.
@@ -2017,8 +2057,8 @@ class DynamicIsland(
             setPadding((dp(52) - dp(size)) / 2, 0, (dp(52) - dp(size)) / 2, 0)
             setOnClickListener { v ->
                 buzz()
-                v.animate().scaleX(0.8f).scaleY(0.8f).setDuration(80).withEndAction {
-                    v.animate().scaleX(1f).scaleY(1f).setDuration(160).start()
+                v.animate().scaleX(0.8f).scaleY(0.8f).setDuration(ms(80)).withEndAction {
+                    v.animate().scaleX(1f).scaleY(1f).setDuration(ms(160)).start()
                 }.start()
                 fn()
             }
@@ -2420,13 +2460,13 @@ object VolumePanel {
         })
         root.addView(layer, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         fun close() {
-            layer.animate().alpha(0f).setDuration(200).start()
+            layer.animate().alpha(0f).setDuration((200 * Motion.scale).toLong()).start()
             Motion.spring(card, androidx.dynamicanimation.animation.DynamicAnimation.TRANSLATION_Y,
                 dp(700).toFloat(), Motion.SNAPPY) { root.removeView(layer) }
             layer.postDelayed({ if (layer.parent != null) root.removeView(layer) }, 800)
         }
         layer.setOnClickListener { close() }
-        layer.animate().alpha(1f).setDuration(200).start()
+        layer.animate().alpha(1f).setDuration((200 * Motion.scale).toLong()).start()
         Motion.spring(card, androidx.dynamicanimation.animation.DynamicAnimation.TRANSLATION_Y, 0f,
             Motion.FLUID, start = dp(700).toFloat())
     }
