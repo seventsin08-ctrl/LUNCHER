@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        244 to listOf(
+            "Dynamic Island shows deliveries and rides (Grab, foodpanda, Lalamove, Uber…) from their own notifications — no guessed arrival times",
+            "Android 16 Live Updates from any app now appear in the island",
+            "Choose extra apps whose ongoing notifications appear in the island (Settings › Dynamic Island › Live Update Apps)",
+            "No more leftover island activities after notification access reconnects"
+        ),
         243 to listOf(
             "StandBy redesigned: colours now come from your wallpaper and theme, light or dark, always readable",
             "Big clock first, with a small battery ring and your next calendar event (or an honest note if there is none)",

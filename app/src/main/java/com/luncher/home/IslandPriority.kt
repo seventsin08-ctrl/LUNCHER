@@ -29,7 +29,7 @@ object IslandPriority {
             key.startsWith("incoming") -> "incoming"
             key in setOf("auth", "lowbattery", "alert", "findmy", "payment") -> "alert"
             key.startsWith("ongoing:call:") || key == "call" -> "call"
-            key.startsWith("ongoing:navigation:") || key == "navigation" -> "navigation"
+            key.startsWith("ongoing:navigation:") || key.startsWith("ongoing:delivery:") || key == "navigation" -> "navigation"
             key.startsWith("ongoing:recording:") || key == "screenrec" || key == "voicerec" -> "recording"
             key == "timer" || key == "timerdone" || key == "stopwatch" || key.startsWith("ongoing:clock:") -> "timer"
             key == "music" -> "music"

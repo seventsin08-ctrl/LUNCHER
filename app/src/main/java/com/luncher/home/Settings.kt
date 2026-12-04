@@ -656,6 +656,10 @@ class Settings(ctx: Context) {
         set(v) = putSet("s_isl_audio_apps", v)
 
     /** Which kinds of live activity may appear in the island. */
+    /** Apps whose ongoing notifications show in the island as a plain live activity. */
+    var liveApps: Set<String>
+        get() = p.getStringSet("s_live_apps", emptySet())?.toSet() ?: emptySet()
+        set(v) { p.edit().putStringSet("s_live_apps", HashSet(v)).apply() }
     fun islandAllows(type: String): Boolean = p.getBoolean("s_isl_$type", true)
     fun setIslandAllows(type: String, on: Boolean) = put("s_isl_$type", on)
     /** all | chosen — which apps' notifications may pop up in the island. */

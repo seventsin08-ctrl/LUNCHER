@@ -606,6 +606,7 @@ class MainActivity : Activity() {
                 if (Gilbert.shouldPop(this, settings, pkg, isMessage)) showNotificationInIsland(pkg, title, text)
             }
         }
+        IslandServices.liveApps = settings.liveApps
         NotificationService.onOngoing = { refreshOngoing() }
         startPrivacyWatch()
         sideHud = SideHud(this, settings)
@@ -7017,6 +7018,8 @@ class MainActivity : Activity() {
                 "recording" -> 0xFFFF453A.toInt()
                 "workout" -> 0xFFA7F432.toInt()
                 "assistant" -> 0xFFBF5AF2.toInt()
+                "delivery" -> 0xFFFFD60A.toInt()
+                "live" -> if (ThemeEngine.colorful) ThemeEngine.accent else 0xFF0A84FF.toInt()
                 else -> 0xFF0A84FF.toInt()
             }
             val acts = ArrayList<Pair<String, () -> Unit>>()

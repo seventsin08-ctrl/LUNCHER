@@ -54,6 +54,8 @@ object IslandServices {
         Triple("recording", "Record audio & screen", "Voice and screen recorders while recording"),
         Triple("progress", "Transfers & downloads", "Downloads, uploads, file sharing and backups"),
         Triple("workout", "Sport", "Workouts and runs from fitness apps"),
+        Triple("delivery", "Deliveries & rides", "Food, parcel and ride updates (Grab, foodpanda, Lalamove, Uber…) — only what the app's notification says"),
+        Triple("live", "Live Updates from other apps", "Android 16 Live Updates, plus ongoing notifications from apps you choose below"),
         Triple("privacy", "Microphone & camera in use", "Shows when an app is using them"),
         Triple("copy", "Copy & go", "Copied phone numbers, links and meetings")
     )
@@ -77,8 +79,40 @@ object IslandServices {
     )
     private val navPkgs = setOf(
         "com.google.android.apps.maps", "com.waze", "com.here.app.maps", "com.sygic.aura",
-        "com.mapswithme.maps.pro", "app.organicmaps", "net.osmand", "com.grabtaxi.passenger"
+        "com.mapswithme.maps.pro", "app.organicmaps", "net.osmand"
     )
+    /** Food, parcel and ride apps whose ongoing notifications track an order or a trip. */
+    val deliveryPkgs = setOf(
+        "com.grabtaxi.passenger", "com.global.foodpanda.android", "com.foodpanda.android", "com.lalamove.huolala.client",
+        "com.ubercab", "com.ubercab.eats", "com.lyft.android", "com.dd.doordash", "com.deliveroo.orderapp",
+        "com.application.zomato", "in.swiggy.android", "com.gojek.app", "com.joyride.rider", "com.angkas.rider",
+        "com.bolt.client", "ee.mtakso.client", "com.shopee.ph", "com.lazada.android", "com.amazon.mShop.android.shopping"
+    )
+    /** Apps you chose: their ongoing notifications show as a plain live activity. Set from Settings. */
+    @Volatile var liveApps: Set<String> = emptySet()
+
+    /**
+     * The decision itself, from plain values (unit-tested). Order matters: specific kinds first,
+     * then the honest generic "live" fallback, else nothing.
+     */
+    fun decide(pkg: String, cat: String?, ongoing: Boolean, words: String, progressMax: Int,
+               promoted: Boolean, chosen: Set<String>, isAi: Boolean, isClock: Boolean, isNav: Boolean): String? = when {
+        isAi && ongoing -> "assistant"
+        cat == Notification.CATEGORY_CALL && ongoing -> "call"
+        cat == Notification.CATEGORY_NAVIGATION || (isNav && ongoing) -> "navigation"
+        cat == Notification.CATEGORY_STOPWATCH -> "clock"
+        isClock && (ongoing || cat == Notification.CATEGORY_ALARM) -> "clock"
+        pkg in deliveryPkgs && ongoing -> "delivery"
+        cat == "workout" || (ongoing && (words.contains("workout") || pkg.contains("fitness") ||
+            pkg.contains("strava") || pkg.contains("health"))) -> "workout"
+        ongoing && (words.contains("record") || pkg.contains("recorder") || pkg.contains("screenrecord")) -> "recording"
+        ongoing && progressMax > 0 -> "progress"
+        cat == Notification.CATEGORY_PROGRESS && ongoing -> "progress"
+        // Android 16 Live Updates: the app asked the system to promote this ongoing notification.
+        promoted && ongoing -> "live"
+        pkg in chosen && ongoing -> "live"
+        else -> null
+    }
 
     /** Which island service an ongoing notification belongs to, or null to ignore it. */
     fun classify(own: String, sbn: StatusBarNotification): String? {
@@ -87,26 +121,15 @@ object IslandServices {
         if (n.flags and Notification.FLAG_GROUP_SUMMARY != 0) return null
         val ex = n.extras ?: return null
         val ongoing = sbn.isOngoing || n.flags and Notification.FLAG_FOREGROUND_SERVICE != 0
+        val pkg = sbn.packageName
         // An AI voice conversation (ChatGPT voice, Gemini Live…) shows as "AI talking", even if
         // the app also uses a media session for its voice.
-        if (sbn.packageName in aiPkgs && ongoing) return "assistant"
+        if (pkg in aiPkgs && ongoing) return "assistant"
         if (ex.containsKey(Notification.EXTRA_MEDIA_SESSION)) return null // music has its own player
-        val cat = n.category
-        val pkg = sbn.packageName
         val words = (ex.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty() + " " +
             ex.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty() + " " + pkg).lowercase()
-        return when {
-            cat == Notification.CATEGORY_CALL && ongoing -> "call"
-            cat == Notification.CATEGORY_NAVIGATION || (pkg in navPkgs && ongoing) -> "navigation"
-            cat == Notification.CATEGORY_STOPWATCH -> "clock"
-            pkg in clockPkgs && (ongoing || cat == Notification.CATEGORY_ALARM) -> "clock"
-            cat == "workout" || (ongoing && (words.contains("workout") || pkg.contains("fitness") ||
-                pkg.contains("strava") || pkg.contains("health"))) -> "workout"
-            ongoing && (words.contains("record") || pkg.contains("recorder") || pkg.contains("screenrecord")) -> "recording"
-            ongoing && ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0 -> "progress"
-            cat == Notification.CATEGORY_PROGRESS && ongoing -> "progress"
-            else -> null
-        }
+        return decide(pkg, n.category, ongoing, words, ex.getInt(Notification.EXTRA_PROGRESS_MAX, 0),
+            ex.getBoolean("android.requestPromotedOngoing", false), liveApps, false, pkg in clockPkgs, pkg in navPkgs)
     }
 
     fun toInfo(type: String, sbn: StatusBarNotification): OngoingInfo {

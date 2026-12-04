@@ -957,6 +957,14 @@ class SettingsActivity : Activity() {
         val services = section("ISLAND SERVICES")
         for ((id, name, desc) in IslandServices.services)
             toggle(services, name, desc, s.islandAllows(id)) { s.setIslandAllows(id, it) }
+        button(services, "Live Update Apps (${s.liveApps.size})…", 0xFF0A84FF.toInt()) {
+            chooseApps("Live Update Apps", launchableApps(), s.liveApps) { chosen ->
+                s.liveApps = chosen.toSet()
+                IslandServices.liveApps = s.liveApps
+                NotificationService.rescan()
+            }
+        }
+        info(services, "Island services read your notifications, so they need Notification access (Settings › Permissions & Setup). The island only shows what each app's notification really says — no guessed times or scores.")
         button(services, "Pinned Services (${s.islandPinned.size})…", 0xFF0A84FF.toInt()) {
             val targets = IslandServices.shareTargets(this)
             chooseApps("Pinned Services", targets, s.islandPinned.toSet()) { chosen ->

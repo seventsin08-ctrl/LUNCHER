@@ -93,6 +93,20 @@ class NotificationService : NotificationListenerService() {
         /** Ongoing activities (navigation, clock, calls…) for the island, keyed by notification key. */
         val ongoing = LinkedHashMap<String, OngoingInfo>()
         var onOngoing: (() -> Unit)? = null
+
+        /** Re-read every notification (after the chosen Live Update apps change). */
+        fun rescan() { instance?.reconcile() }
+    }
+
+    /**
+     * Rebuilds the ongoing list from what's really in the shade now: nothing from before a
+     * reconnect (or a removed app) is left behind as a ghost activity.
+     */
+    private fun reconcile() {
+        val active = runCatching { activeNotifications }.getOrNull() ?: return
+        active.forEach { track(it) }
+        val keys = active.map { it.key }.toSet()
+        main.post { if (ongoing.keys.retainAll(keys)) onOngoing?.invoke() }
     }
 
     private fun track(sbn: StatusBarNotification) {
@@ -110,7 +124,7 @@ class NotificationService : NotificationListenerService() {
         // Keeps the headphone pop-up listening while other apps are open.
         main.post { runCatching { HeadsetPopup.get(applicationContext) } }
         recount()
-        runCatching { activeNotifications }.getOrNull()?.forEach { track(it) }
+        reconcile()
         // Fill Message History from the chats already in your notifications.
         val existing = runCatching { activeNotifications }.getOrNull().orEmpty()
             .filter { it.packageName != packageName && !it.isOngoing && it.isClearable &&
