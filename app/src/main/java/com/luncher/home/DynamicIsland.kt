@@ -1073,7 +1073,10 @@ class DynamicIsland(
             index = 0
             if (visibleList().firstOrNull()?.id == a.id) pill.post { edge.trace(a.accent) }
         }
-        while (activities.size > 3) activities.remove(activities.keys.first())
+        while (activities.size > 3) {
+            val drop = activities.keys.firstOrNull { it != pinnedId && it != a.id } ?: activities.keys.first()
+            activities.remove(drop)
+        }
         refresh()
     }
 
@@ -1121,7 +1124,10 @@ class DynamicIsland(
             // Only one activity: swiping tucks it away until something new happens.
             list.firstOrNull()?.let { hidden += it.id }
         } else {
-            index = (index + dir + list.size) % list.size
+            val at = list.indexOfFirst { it.id == current()?.id }.coerceAtLeast(0)
+            index = (at + dir + list.size) % list.size
+            // What you swipe to stays: it's remembered by name, not by position in the list.
+            if (keepSwipe) pinId(list[index].id)
         }
         buzz()
         refresh()
@@ -1160,9 +1166,26 @@ class DynamicIsland(
         if (haptics()) pill.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
     }
 
+    /** Keep the activity you swiped to, instead of the island switching back on its own. */
+    var keepSwipe = true
+        set(v) { field = v; if (!v) pinnedId = null }
+    /** The activity you chose by swiping (null = most important first). */
+    var pinnedId: String? = null
+        set(v) { if (field != v) { field = v; mirror?.pinnedId = v; if (pill.isAttachedToWindow) refresh() } }
+    /** Saves your choice (and tells the other copy of the island). */
+    var onPinned: ((String?) -> Unit)? = null
+    private fun pinId(id: String?) { pinnedId = id; onPinned?.invoke(id) }
+
     private fun current(): IslandActivity? {
         val list = visibleList()
         if (list.isEmpty()) return null
+        // Your swiped choice wins over the list order. A short pop-up (notification, charging…)
+        // still shows briefly, then the island goes straight back to your choice.
+        val pin = pinnedId
+        if (keepSwipe && pin != null && list.none { it.id in transientIds }) {
+            val i = list.indexOfFirst { it.id == pin }
+            if (i >= 0) index = i
+        }
         index = index.coerceIn(0, list.size - 1)
         // The info pill (weather, steps…) steps aside while the tools are open.
         if (toolsOpen) return null

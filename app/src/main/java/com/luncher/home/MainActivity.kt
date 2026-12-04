@@ -525,6 +525,10 @@ class MainActivity : Activity() {
         island.quickActions = null // only one tools bar (ToolsBar) — none inside the island
         island.sideIndex = getSharedPreferences("luncher", MODE_PRIVATE).getInt("isl_side_mode", 0)
         island.onSideIndex = { getSharedPreferences("luncher", MODE_PRIVATE).edit().putInt("isl_side_mode", it).apply() }
+        island.keepSwipe = settings.islandKeepSwipe
+        island.pinnedId = if (settings.islandKeepSwipe) getSharedPreferences("luncher", MODE_PRIVATE).getString("isl_pinned", null) else null
+        island.onPinned = { id -> getSharedPreferences("luncher", MODE_PRIVATE).edit().putString("isl_pinned", id).apply()
+            island.pinnedId = id; overlayIsland?.pinnedId = id }
         island.peekIndex = getSharedPreferences("luncher", MODE_PRIVATE).getInt("isl_peek_mode", 0)
         island.onPeekIndex = { i -> getSharedPreferences("luncher", MODE_PRIVATE).edit().putInt("isl_peek_mode", i).apply()
             island.peekIndex = i; overlayIsland?.peekIndex = i }
@@ -1574,6 +1578,9 @@ class MainActivity : Activity() {
         ov.peekModes = island.peekModes
         ov.peekIndex = island.peekIndex
         ov.onPeekIndex = island.onPeekIndex
+        ov.keepSwipe = island.keepSwipe
+        ov.pinnedId = island.pinnedId
+        ov.onPinned = island.onPinned
         ov.liquidOn = island.liquidOn
         ov.faceOn = island.faceOn
         ov.configureFace(settings)

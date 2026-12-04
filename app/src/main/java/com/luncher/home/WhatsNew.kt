@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        239 to listOf(
+            "The Dynamic Island no longer switches between Calendar and Tasks by itself every few seconds",
+            "Swipe the island to the activity you want and it stays there (Settings › Keep What You Swipe To)",
+            "Pop-ups still appear for a moment, then the island goes back to your choice"
+        ),
         238 to listOf(
             "Dynamic Island over apps no longer jumps sideways when it opens or closes",
             "Opening and closing crossfade smoothly — never an empty black island",

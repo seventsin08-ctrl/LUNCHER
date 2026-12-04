@@ -797,6 +797,10 @@ class Settings(ctx: Context) {
     var kbWidth: Int
         get() = p.getInt("s_kb_width", 100)
         set(v) = put("s_kb_width", v)
+    /** Swipe the island to another activity and it stays there (no switching back on its own). */
+    var islandKeepSwipe: Boolean
+        get() = p.getBoolean("s_isl_keep_swipe", true)
+        set(v) = put("s_isl_keep_swipe", v)
     /** Tap the resting island: it opens a little on your chosen function (swipe to change). */
     var islandPeek: Boolean
         get() = p.getBoolean("s_isl_peek", true)

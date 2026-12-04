@@ -840,6 +840,8 @@ class SettingsActivity : Activity() {
         }
         toggle(isl, "Tap to Peek", "Tap the resting island: it opens a little on Timer, Date, Tasks, Clock, Fitness and more. " +
             "Swipe it left or right to choose — your choice stays until you change it", s.islandPeek) { s.islandPeek = it }
+        toggle(isl, "Keep What You Swipe To", "Swipe the island left or right to pick Calendar, Tasks, Timer, music… " +
+            "and it stays on that one. Pop-ups still show for a moment, then it goes back to your pick", s.islandKeepSwipe) { s.islandKeepSwipe = it }
         toggle(isl, "Liquid Rainbow", "Air Glass style: tilt your phone left or right and the rainbow and glass flow to " +
             "that side like water, on the Home Screen and over other apps", s.islandLiquid) { s.islandLiquid = it }
         toggle(isl, "Side Bubble Functions", "The round bubble beside the island, as tall as the island. Swipe it left or right " +
