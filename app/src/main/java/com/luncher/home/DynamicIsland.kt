@@ -464,7 +464,9 @@ class DynamicIsland(
     private var splitAnim: android.animation.ValueAnimator? = null
     private val splitRunning get() = splitAnim?.isRunning == true
 
-    private fun liquidUsable() = liquidSplit && style != "air" && Motion.scale > 0f
+    private fun liquidUsable() = liquidSplit && Motion.scale > 0f
+    /** Air Glass: the neck takes the glass's own tint (mostly opaque) instead of black. */
+    private fun bridgeColor() = if (style == "air") (airDrawable.base and 0x00FFFFFF) or (0xE6 shl 24) else Color.BLACK
 
     /** Puts the bubble and the bridge where [splitP] says (one geometry snapshot per frame). */
     private fun applySplitLiq() {
@@ -476,7 +478,7 @@ class DynamicIsland(
         val rw = root.width.takeIf { it > 0 } ?: screenW()
         val r = splitH / 2f
         val cy = (b.layoutParams as FrameLayout.LayoutParams).topMargin + r
-        bridge.set(rw / 2f + pill.translationX + splitW / 2f, r, rw / 2f + b.translationX, r * sc, cy, splitP, Color.BLACK)
+        bridge.set(rw / 2f + pill.translationX + splitW / 2f, r, rw / 2f + b.translationX, r * sc, cy, splitP, bridgeColor())
     }
 
     /** Runs the split (to 1) or merge (to 0) from wherever it is now, so it can reverse mid-way. */
@@ -487,7 +489,7 @@ class DynamicIsland(
         if (dist < 0.001f) { applySplitLiq(); if (target >= 1f) bridge.clear(); onEnd?.invoke(); return }
         var cancelled = false
         splitAnim = android.animation.ValueAnimator.ofFloat(from, target).apply {
-            duration = ms((280 * dist).toInt().coerceAtLeast(120))
+            duration = ms((520 * dist).toInt().coerceAtLeast(160))
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { splitP = it.animatedValue as Float; applySplitLiq() }
             addListener(object : android.animation.AnimatorListenerAdapter() {

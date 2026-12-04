@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        247 to listOf(
+            "Liquid Split now works with the Air Glass island style too (it was switched off for it before)",
+            "The neck takes the glass's own colour, and the split is slower so you can actually see it"
+        ),
         246 to listOf(
             "Swipe up to close the open Dynamic Island: it follows your finger and shrinks as you push",
             "Let go past about a third, or flick up, and it closes; a short or downward pull springs it back open",
