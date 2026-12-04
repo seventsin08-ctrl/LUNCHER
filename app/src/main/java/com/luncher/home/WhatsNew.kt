@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        248 to listOf(
+            "Air Glass island repaired: while something is live (music, timer…) it's a calm dark capsule — no light streak across the time or lyrics",
+            "The song's colour is now only a small hint in the capsule; your theme leads (no more all-pink island)",
+            "Resting island: a small dark lens with a soft theme-coloured glass bottom and one gentle curved line, no rainbow",
+            "A running timer no longer also shows the Timer shortcut bubble next to it (it looked like two timers)",
+            "Liquid split back to about 0.3 s with no seam; the glass stops redrawing while it has nothing to show"
+        ),
         247 to listOf(
             "Liquid Split now works with the Air Glass island style too (it was switched off for it before)",
             "The neck takes the glass's own colour, and the split is slower so you can actually see it"

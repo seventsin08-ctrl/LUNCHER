@@ -21,6 +21,13 @@ object IslandPriority {
         "notification" to "Notifications & status", "info" to "Weather, steps & info"
     )
 
+    /**
+     * A side function (the Timer shortcut, Music…) is hidden while a real activity of the same kind
+     * is live, so one running timer never shows as two timer symbols. [live]: (id, isMedia).
+     */
+    fun shadowedBy(modeId: String, live: List<Pair<String, Boolean>>): Boolean =
+        live.any { (id, media) -> categoryOf(id, media) == modeId }
+
     /** Which category an island activity id belongs to. */
     fun categoryOf(id: String, isMedia: Boolean): String {
         if (isMedia) return "music"

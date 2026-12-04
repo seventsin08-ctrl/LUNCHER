@@ -171,11 +171,32 @@ class DynamicIsland(
     /** Song colour for the Air glass (cached per album art), animated when it changes. */
     private var airArt: Bitmap? = null
     private var airTarget = Color.BLACK
+    private var airTheme = 0
+    /** 0 = resting lens, 1 = live content showing (calm capsule); crossfades ~180 ms. */
+    private var activeAnim: android.animation.ValueAnimator? = null
+    private var airActiveWant = -1f
+    private fun setAirActive(on: Boolean) {
+        val target = if (on) 1f else 0f
+        if (target == airActiveWant) return
+        airActiveWant = target
+        // Back to the resting lens: drop the last song's accent; theme changed: re-tint.
+        if (!on) tintAir(null) else if (airTheme != ThemeEngine.accent) tintAir(airArt)
+        activeAnim?.cancel()
+        if (Motion.scale <= 0f || airGlass.visibility != View.VISIBLE) { airDrawable.active = target; airGlass.invalidate(); return }
+        activeAnim = android.animation.ValueAnimator.ofFloat(airDrawable.active, target).apply {
+            duration = ms(180)
+            addUpdateListener { airDrawable.active = it.animatedValue as Float; airGlass.invalidate() }
+            start()
+        }
+    }
     private var tintAnim: android.animation.ValueAnimator? = null
     private fun tintAir(art: Bitmap?) {
-        if (art === airArt && tintAnim?.isRunning != true && airDrawable.base == airTarget) return
-        airArt = art
-        val target = if (art == null) Color.BLACK else runCatching {
+        val theme = ThemeEngine.accent
+        if (art === airArt && theme == airTheme && tintAnim?.isRunning != true && airDrawable.base == airTarget) return
+        airArt = art; airTheme = theme
+        airDrawable.lensTint = IslandMaterial.lensTint(theme)
+        airDrawable.horizonColor = IslandMaterial.horizon(theme)
+        val artColor = if (art == null) null else runCatching {
             // The art's most vivid colour (not a muddy average), kept deep enough for white text.
             val small = Bitmap.createScaledBitmap(art, 12, 12, true)
             val hsv = FloatArray(3); var best = FloatArray(3); var bestScore = -1f
@@ -190,7 +211,9 @@ class DynamicIsland(
             if (pick[1] >= 0.15f) pick[1] = pick[1].coerceIn(0.55f, 0.9f)
             pick[2] = (if (pick[1] >= 0.15f) 0.46f else pick[2] * 0.42f).coerceIn(0.06f, 0.46f)
             Color.HSVToColor(pick)
-        }.getOrDefault(Color.BLACK)
+        }.getOrNull()
+        // The song colour is only a small accent in a dark, theme-led capsule (never a pink capsule).
+        val target = IslandMaterial.surface(theme, artColor)
         if (target == airTarget) return
         airTarget = target
         tintAnim?.cancel()
@@ -465,8 +488,8 @@ class DynamicIsland(
     private val splitRunning get() = splitAnim?.isRunning == true
 
     private fun liquidUsable() = liquidSplit && Motion.scale > 0f
-    /** Air Glass: the neck takes the glass's own tint (mostly opaque) instead of black. */
-    private fun bridgeColor() = if (style == "air") (airDrawable.base and 0x00FFFFFF) or (0xE6 shl 24) else Color.BLACK
+    /** Air Glass: the neck is the live capsule's own (opaque) surface, so there's no seam. */
+    private fun bridgeColor() = if (style == "air") airDrawable.base or (0xFF shl 24) else Color.BLACK
 
     /** Puts the bubble and the bridge where [splitP] says (one geometry snapshot per frame). */
     private fun applySplitLiq() {
@@ -489,7 +512,7 @@ class DynamicIsland(
         if (dist < 0.001f) { applySplitLiq(); if (target >= 1f) bridge.clear(); onEnd?.invoke(); return }
         var cancelled = false
         splitAnim = android.animation.ValueAnimator.ofFloat(from, target).apply {
-            duration = ms((520 * dist).toInt().coerceAtLeast(160))
+            duration = ms((300 * dist).toInt().coerceAtLeast(120))
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener { splitP = it.animatedValue as Float; applySplitLiq() }
             addListener(object : android.animation.AnimatorListenerAdapter() {
@@ -513,7 +536,8 @@ class DynamicIsland(
         val list = visibleList()
         val cur = current()
         val live = list.filter { it !== cur && it.id != "info" && !it.id.startsWith("side:") }.map { SideEntry("live:" + it.id, it, null) }
-        return live + sideModes.map { SideEntry("mode:" + it.id, null, it) }
+        val liveKinds = list.map { it.id to (it.media != null) }
+        return live + sideModes.filter { !IslandPriority.shadowedBy(it.id, liveKinds) }.map { SideEntry("mode:" + it.id, null, it) }
     }
 
     private fun stepSide(dir: Int) {
@@ -732,7 +756,7 @@ class DynamicIsland(
                     .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
             }
         }
-        b.background = if (style == "air") sideGlass.apply { base = airDrawable.base; streak = 0.8f } else sideBlack
+        b.background = if (style == "air") sideGlass.apply { base = airDrawable.base; streak = 0f; active = 1f; horizonColor = airDrawable.horizonColor } else sideBlack
         if (lp.width != h || lp.height != h) { lp.width = h; lp.height = h }
         // Always on the right of the island; if there's no room there it simply stays hidden
         // (it used to jump over to the left for a moment while the island was still wide).
@@ -1381,6 +1405,7 @@ class DynamicIsland(
         // Something live arrived (or the island opened): the peek steps aside.
         if (peeking && (expanded || current() != null || !canPeek())) endPeek(false)
         val a = current()
+        setAirActive(expanded || a != null)
         if (a?.media == null) useBeats(false)
         if (!enabled || (a == null && (gameQuiet || (!alwaysShow && !toolsOn && !faceOn)))) {
             toolsRow.visibility = View.GONE
@@ -1545,7 +1570,7 @@ class DynamicIsland(
             repeatCount = android.animation.ValueAnimator.INFINITE
             interpolator = android.view.animation.LinearInterpolator()
             addUpdateListener {
-                if (!airGlass.isShown) return@addUpdateListener
+                if (!airGlass.isShown || airDrawable.active >= 0.99f) return@addUpdateListener
                 val t = it.animatedValue as Float * 2f * Math.PI.toFloat()
                 airDrawable.phase = 0.5f + 0.32f * kotlin.math.sin(t)
                 airDrawable.glow = 0.75f + 0.25f * kotlin.math.sin(t * 2f + 1f)
@@ -1590,7 +1615,7 @@ class DynamicIsland(
             val moving = water.step(dt, liqTarget, liqBow)
             airDrawable.tilt = water.lean
             airDrawable.water = water.heights
-            if (airGlass.isShown) airGlass.invalidate()
+            if (airGlass.isShown && airDrawable.active < 0.99f) airGlass.invalidate()
             if (moving && airGlass.isAttachedToWindow) android.view.Choreographer.getInstance().postFrameCallback(this)
             else liqRunning = false
         }

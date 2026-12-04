@@ -49,6 +49,17 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     /** Gentle always-on ripple (0..1) and its running time, so the line never looks stiff. */
     var ripple = 0f
     var rippleT = 0f
+    /**
+     * 0 = resting lens (glass bowl + one curved horizon), 1 = something live is showing: a calm dark
+     * capsule with only a faint rim — no streak or bright glass across the timer, lyrics or icons.
+     */
+    var active = 0f
+        set(v) { field = v.coerceIn(0f, 1f); invalidateSelf() }
+    /** Theme colours for the resting lens: the lower glass tint and its horizon line. */
+    var lensTint = 0xFF8A8A92.toInt()
+        set(v) { if (field != v) { field = v; keyW = -1f }; invalidateSelf() }
+    var horizonColor = 0xFFE8E8EE.toInt()
+        set(v) { if (field != v) { field = v; keyW = -1f }; invalidateSelf() }
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -85,10 +96,10 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         sag = smallSag + (3.5f * density - smallSag) * t
 
         shape.reset(); r.set(0f, 0f, w, h); shape.addRoundRect(r, rad, rad, Path.Direction.CW)
+        // The lower lens: a soft translucent tint from the theme (35–45 %), not a white bloom.
+        fun lt(a: Int) = (lensTint and 0x00FFFFFF) or (a shl 24)
         bowlShader = LinearGradient(0f, horizon - sag, 0f, h,
-            // Soft silver over the island colour (was solid white: read as a bright bloom at the bottom).
-            intArrayOf(Color.argb(40, 150, 150, 160), Color.argb(70, 205, 205, 215), Color.argb(92, 235, 235, 242),
-                Color.argb(70, 220, 220, 230), Color.argb(46, 170, 170, 182)),
+            intArrayOf(lt(70), lt(105), lt(115), lt(95), lt(70)),
             floatArrayOf(0f, 0.25f, 0.55f, 0.85f, 1f), Shader.TileMode.CLAMP)
         mistShader = LinearGradient(0f, horizon - sag, 0f, horizon + sag + minOf(h * 0.16f, 8f * density),
             (base and 0x00FFFFFF) or (120 shl 24), Color.TRANSPARENT, Shader.TileMode.CLAMP)
@@ -97,13 +108,16 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
             floatArrayOf(0f, 0.28f, 0.72f, 1f), Shader.TileMode.CLAMP)
         dome.set(w * 0.22f, minOf(h * 0.06f, 4f * density), w * 0.78f, minOf(h * 0.24f, 14f * density))
         domeShader = LinearGradient(0f, dome.top, 0f, dome.bottom, Color.argb(40, 255, 255, 255), Color.TRANSPARENT, Shader.TileMode.CLAMP)
-        rimShader = LinearGradient(0f, 0f, 0f, h, Color.argb(70, 255, 255, 255), Color.argb(235, 255, 255, 255), Shader.TileMode.CLAMP)
+        // Quiet rim, a little brighter low down near the horizon.
+        rimShader = LinearGradient(0f, 0f, 0f, h, (horizonColor and 0x00FFFFFF) or (40 shl 24),
+            (horizonColor and 0x00FFFFFF) or (150 shl 24), Shader.TileMode.CLAMP)
         // The rainbow spans 76% of the width, centred; drifting only moves it with a matrix.
         val lx = w * 0.12f; val rx = w * 0.88f
+        // One subdued curved horizon in the theme's light (no rainbow), fading out toward the edges.
+        val hz = horizonColor and 0x00FFFFFF
         rainbow = LinearGradient(lx, 0f, rx, 0f,
-            intArrayOf(Color.TRANSPARENT, Color.argb(200, 255, 140, 70), Color.argb(240, 255, 230, 190), Color.WHITE,
-                Color.argb(230, 140, 210, 255), Color.argb(210, 170, 120, 255), Color.TRANSPARENT),
-            floatArrayOf(0f, 0.2f, 0.38f, 0.5f, 0.64f, 0.8f, 1f), Shader.TileMode.CLAMP)
+            intArrayOf(Color.TRANSPARENT, hz or (150 shl 24), hz or (235 shl 24), hz or (150 shl 24), Color.TRANSPARENT),
+            floatArrayOf(0f, 0.25f, 0.5f, 0.75f, 1f), Shader.TileMode.CLAMP)
         buildCurve(0f); rebuildBowl()
         curved = false
     }
@@ -168,37 +182,46 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         curved = bend
         val top = horizon - sag - peak * waterPx
 
-        // White glass bowl, misty edge, side shading.
-        fill.shader = bowlShader; c.drawPath(bowl, fill)
-        c.save(); c.clipPath(bowl)
-        fill.shader = mistShader; c.drawRect(0f, top, w, h, fill)
-        fill.shader = sideShader; c.drawRect(0f, top, w, h, fill)
-        c.restore()
+        // Resting lens only: tinted glass bowl, misty edge, side shading (fades out while live).
+        val idle = 1f - active
+        if (idle > 0.01f) {
+            fill.alpha = (255 * idle).toInt()
+            fill.shader = bowlShader; c.drawPath(bowl, fill)
+            c.save(); c.clipPath(bowl)
+            fill.shader = mistShader; c.drawRect(0f, top, w, h, fill)
+            fill.shader = sideShader; c.drawRect(0f, top, w, h, fill)
+            c.restore()
+        }
 
         // Rainbow light along the horizon (slides with the phase; waves when a notification arrives).
-        if (streak > 0.01f) {
+        if (streak * idle > 0.01f) {
             // The light pools toward the low side, like it's floating on the liquid.
             m.setTranslate((phase - 0.5f) * w * 0.3f + tilt * w * 0.2f, 0f)
             rainbow?.setLocalMatrix(m)
             line.shader = rainbow
             val boost = 1f + wobble * 0.5f
-            line.strokeWidth = maxOf(1.5f, minOf(h * 0.075f, 4f * density) * boost)
-            line.alpha = (150 * glow * streak * boost).toInt().coerceIn(0, 255)
+            // A soft halo, then the fine line itself.
+            line.strokeWidth = maxOf(1.5f, minOf(h * 0.06f, 3f * density) * boost)
+            line.alpha = (55 * glow * streak * idle * boost).toInt().coerceIn(0, 255)
             c.drawPath(curve, line)
-            line.strokeWidth = maxOf(1f, minOf(h * 0.028f, 1.6f * density))
-            line.alpha = (255 * (0.6f + 0.4f * glow) * streak).toInt().coerceIn(0, 255)
+            line.strokeWidth = maxOf(1f, minOf(h * 0.028f, 1.2f * density))
+            line.alpha = (220 * (0.7f + 0.3f * glow) * streak * idle).toInt().coerceIn(0, 255)
             c.drawPath(curve, line)
         }
 
         // Faint reflection on the dark dome.
-        fill.shader = domeShader; c.drawOval(dome, fill)
+        fill.alpha = (255 * idle).toInt()
+        if (idle > 0.01f) { fill.shader = domeShader; c.drawOval(dome, fill) }
+        fill.alpha = 255
         c.restore()
 
         // Glossy rim: faint on top, bright at the bottom.
         m.setTranslate(0f, b.top.toFloat())
         rimShader?.setLocalMatrix(m)
         rimPaint.shader = rimShader
-        rimPaint.strokeWidth = maxOf(1f, minOf(bh * 0.035f, 1.6f * density))
+        // 0.5–1 dp; while live it drops to a faint, even outline.
+        rimPaint.strokeWidth = maxOf(1f, minOf(bh * 0.03f, 1f * density))
+        rimPaint.alpha = (255 * (1f - 0.6f * active)).toInt()
         val i = rimPaint.strokeWidth / 2f
         r.set(b.left + i, b.top + i, b.right - i, b.bottom - i)
         c.drawRoundRect(r, rad - i, rad - i, rimPaint)
