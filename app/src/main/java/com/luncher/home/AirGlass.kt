@@ -46,6 +46,9 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     var tilt = 0f
     /** Water surface heights (-1..1 per column, + = higher), from [WaterSurface]; null = still. */
     var water: FloatArray? = null
+    /** Gentle always-on ripple (0..1) and its running time, so the line never looks stiff. */
+    var ripple = 0f
+    var rippleT = 0f
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val line = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
@@ -108,7 +111,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     private fun buildCurve(amp: Float, lift: Float = 0f, rock: Float = 0f) {
         curve.reset()
         val wa = water
-        if (amp < 0.2f && abs(lift) < 0.2f && abs(rock) < 0.2f && wa == null) {
+        if (amp < 0.2f && abs(lift) < 0.2f && abs(rock) < 0.2f && wa == null && ripple * waterPx < 0.2f) {
             curve.moveTo(0f, horizon - sag)
             curve.quadTo(w / 2f, horizon + sag, w, horizon - sag)
             return
@@ -124,6 +127,11 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
             // and rocks back and forth (first slosh mode) while it settles.
             y -= lift * (2f * u - 1f)
             y += rock * kotlin.math.cos(u * Math.PI.toFloat())
+            if (ripple > 0f) {
+                // Two slow waves drifting past each other: a living water surface.
+                val e = kotlin.math.sin(u * Math.PI.toFloat())
+                y += ripple * waterPx * e * (0.6f * kotlin.math.sin(u * 9.4f - rippleT) + 0.4f * kotlin.math.sin(u * 15.7f + rippleT * 2f))
+            }
             if (wa != null) {
                 // Water: smooth (cosine) blend between the simulated columns.
                 val fx = u * (wa.size - 1); val i0 = fx.toInt().coerceAtMost(wa.size - 2); val t = fx - i0
@@ -154,7 +162,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         var peak = 0f
         if (wa != null) for (v in wa) peak = maxOf(peak, abs(v))
         if (peak * waterPx < 0.2f) water = null
-        val bend = amp >= 0.2f || water != null
+        val bend = amp >= 0.2f || water != null || ripple * waterPx >= 0.2f
         if (bend || curved) { buildCurve(amp); rebuildBowl() }
         curved = bend
         val top = horizon - sag - peak * waterPx
@@ -225,7 +233,8 @@ class WaterSurface(private val n: Int = 32) {
             val h = minOf(left, 1f / 240f); left -= h
             // Heavy, lazy bulk: water takes a moment to follow and swings past a little.
             // Heavy and loose: it lags, rushes over, climbs nearly twice as far, then sloshes back.
-            val acc = (target - lean) * 10f - leanV * 1.2f
+            // The phone's lean follows the sensor smoothly; the WATER is what lags and bends.
+            val acc = (target - lean) * 28f - leanV * 9f
             leanV += acc * h
             lean += leanV * h
             var mean = 0f
@@ -239,7 +248,9 @@ class WaterSurface(private val n: Int = 32) {
                 // Pull to the level surface + wave travelling between neighbours + gentle damping.
                 // The jolt of the phone also throws a ripple across (higher wave modes).
                 val u = 2f * i / (n - 1f) - 1f
-                vel[i] += (-acc * 0.9f * (u * u * u - u * 0.6f) - dev[i] * 9f + lap * 1500f - vel[i] * 1.1f) * h
+                // Almost no pull straight to the level: the walls tip the water and it flows as waves,
+                // so the line bends into curves (S-shapes, crests) before it finds its level.
+                vel[i] += (-acc * 0.25f * (u * u * u - u * 0.6f) - dev[i] * 0.6f + lap * 500f - vel[i] * 0.85f) * h
             }
             for (i in 0 until n) { heights[i] += vel[i] * h; mean += heights[i] }
             // Water doesn't appear or vanish.

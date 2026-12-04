@@ -564,7 +564,7 @@ class DynamicIsland(
         val list = visibleList()
         val heldShown = !overlayMode && heldRow.visibility == View.VISIBLE
         val entries = if (overlayMode) emptyList() else sideEntries()
-        val show = splitOn && !overlayMode && entries.isNotEmpty() && !expanded && !quickMode && !toolsOpen &&
+        val show = splitOn && !overlayMode && entries.isNotEmpty() && !expanded && !quickMode && !toolsOpen && !searching &&
             pill.visibility == View.VISIBLE && !heldShown && (list.isNotEmpty() || sideModes.isNotEmpty())
         val b = splitBubble
         if (!show) {
@@ -939,6 +939,7 @@ class DynamicIsland(
             airGlass.animate().alpha(1f).setDuration((220 * Motion.scale).toLong()).start()
             // The rainbow light glides across once whenever the island settles back, then keeps drifting gently.
             if (expanded) stopDrift() else if (!wasAir && !shimmering) shimmer() else startDrift()
+            if (expanded && liquidOn) pill.post { kickLiquid() }
         } else if (airGlass.visibility == View.VISIBLE) {
             stopDrift()
             airGlass.animate().alpha(0f).setDuration((140 * Motion.scale).toLong())
@@ -1217,6 +1218,9 @@ class DynamicIsland(
     /** While Search is open the island (tools) fades away, and comes back when it closes. */
     fun setSearching(on: Boolean) {
         searching = on
+        // The side bubble and the peek get out of the way of the search bar too.
+        if (on) endPeek(false)
+        updateSplit()
         pill.animate().cancel()
         if (pill.visibility != View.VISIBLE) return
         pill.animate().alpha(if (on) 0f else 1f).scaleX(sizeScale * (if (on) 0.9f else 1f)).scaleY(sizeScale * (if (on) 0.9f else 1f))
@@ -1305,6 +1309,9 @@ class DynamicIsland(
                 val t = it.animatedValue as Float * 2f * Math.PI.toFloat()
                 airDrawable.phase = 0.5f + 0.32f * kotlin.math.sin(t)
                 airDrawable.glow = 0.75f + 0.25f * kotlin.math.sin(t * 2f + 1f)
+                // The water surface is always gently moving (never a stiff line).
+                airDrawable.ripple = if (liquidOn) 0.32f else 0f
+                airDrawable.rippleT = t * 3f
                 airGlass.invalidate()
                 if (lyricGlow) paintLyric()
             }
@@ -1341,8 +1348,12 @@ class DynamicIsland(
             val moving = water.step(dt, liqTarget)
             airDrawable.tilt = water.lean
             airDrawable.water = water.heights
+            // Open island: the drift is paused there, so the water keeps its own gentle ripple going.
+            val alive = expanded && liquidOn && style == "air" && airGlass.isShown
+            if (alive) { airDrawable.ripple = 0.32f; airDrawable.rippleT += dt * 3f }
             if (airGlass.isShown) airGlass.invalidate()
-            if (moving) android.view.Choreographer.getInstance().postFrameCallback(this) else liqRunning = false
+            if ((moving || alive) && airGlass.isAttachedToWindow) android.view.Choreographer.getInstance().postFrameCallback(this)
+            else liqRunning = false
         }
     }
     /** Listen to the motion sensor only while the Air orb is on screen and the feature is on. */
