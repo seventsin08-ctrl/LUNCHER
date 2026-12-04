@@ -130,6 +130,20 @@
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="ocr,ica" />
+        <!-- ODIN'S VAULT: opt-in "lock the screen" permission (device admin, force-lock only). -->
+        <receiver
+            android:name=".VaultAdminReceiver"
+            android:exported="true"
+            android:label="@string/vault_name"
+            android:description="@string/vault_admin_desc"
+            android:permission="android.permission.BIND_DEVICE_ADMIN">
+            <meta-data
+                android:name="android.app.device_admin"
+                android:resource="@xml/vault_device_admin" />
+            <intent-filter>
+                <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".GilbertReminderReceiver" android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />

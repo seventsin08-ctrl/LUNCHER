@@ -1250,7 +1250,24 @@ class DynamicIsland(
     fun put(a: IslandActivity) {
         mirror?.put(a)
         putLocal(a)
+        onChanged?.invoke()
     }
+
+    /** Something was added, updated or removed (the landscape dock refreshes its values). */
+    var onChanged: (() -> Unit)? = null
+
+    /**
+     * An urgent, home-only activity (ODIN'S VAULT warning): it takes the island and opens it, even
+     * over an open panel. Other activities stay in memory. Not mirrored over apps.
+     */
+    fun showUrgent(a: IslandActivity) {
+        val wasNew = !activities.containsKey(a.id)
+        transientIds += a.id
+        putLocal(a)
+        if (expanded && openNow()?.id != a.id) collapse(animate = false)
+        if (!expanded) { if (wasNew) index = 0; expand() }
+    }
+    fun isOpenOn(id: String) = expanded && openNow()?.id == id
 
     /** Music apps hand over a fresh copy of the same album art every update — treat it as the same picture. */
     private fun sameIcon(x: Bitmap?, y: Bitmap?): Boolean {
@@ -1309,7 +1326,7 @@ class DynamicIsland(
     private fun removeLocal(id: String) {
         transientIds.remove(id)
         // The interrupted activity comes back into the main capsule.
-        if (activities.remove(id) != null) { index = 0; refresh() }
+        if (activities.remove(id) != null) { index = 0; refresh(); onChanged?.invoke() }
     }
 
     /** Show something briefly (e.g. charging started), then let it go. */
@@ -1318,6 +1335,7 @@ class DynamicIsland(
         if (!allow(a.id)) return
         transientIds += a.id
         putLocal(a)
+        onChanged?.invoke()
         // Air Glass: the rainbow sweeps across as the island turns into the notification.
         if (style == "air" && airGlass.visibility == View.VISIBLE) vibrateRainbow()
         val ms = if (popupMs > 0) popupMs else millis

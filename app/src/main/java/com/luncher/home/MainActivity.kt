@@ -397,6 +397,9 @@ class MainActivity : Activity() {
     /** Zoom the home screen in when the phone is unlocked. */
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
+            // Android reports the device unlocked: the Vault may unseal (it rechecks the keyguard itself).
+            vault?.unlockedNow()
+            if (!isActive && !isFinishing && vaultPrivacyOn()) mainHandler.postDelayed({ if (!isActive) runCatching { attachOverlayIsland() } }, 300)
             if (isActive || hasWindowFocus()) {
                 if (settings.ios("lockpage") && ::lockCover.isInitialized && !overlayOpen()) lockCover.show() else playUnlockZoom()
             }
@@ -462,6 +465,8 @@ class MainActivity : Activity() {
         headsetPopup = HeadsetPopup.get(this)
         headsetPopup.attach(this, root)
         island = DynamicIsland(this, root, { openAssistant() }, { showVolumePanel() }, { settings.haptics })
+        island.onChanged = { landDock?.refresh() }
+        setupVault()
         controlCenter = ControlCenter(this, root,
             music = { currentMusic() },
             musicPlaying = { MediaPolicy.active(mediaController?.playbackState?.state) },
@@ -640,6 +645,7 @@ class MainActivity : Activity() {
         setupSidebar()
         GameState.listen(gameListener)
         GameState.appListeners += appMoodListener
+        GameState.appListeners += landDockAppListener
         root.postDelayed({ setupTapZone() }, 600)
         setupIos()
         InfoData.listen(infoListener)
@@ -792,6 +798,8 @@ class MainActivity : Activity() {
         setupMedia()
         updateBadges()
         if (content.alpha < 1f && !switcher.isShowing) restoreHome(animated = true)
+        // ODIN'S VAULT: the Home Screen is in front — recheck Android's state, then watch afresh.
+        vault?.homeShown()
     }
 
     override fun onPause() {
@@ -800,6 +808,7 @@ class MainActivity : Activity() {
         // Opened an app from the landscape page: the side bars may show over other apps again.
         if (::landscape.isInitialized && landscape.isShowing) landscapeChrome(true)
         Tilt.pause()
+        vault?.homeHidden()
         if (::island.isInitialized) island.liquidPaused = true
         orientationWatch?.disable()
         isActive = false
@@ -966,6 +975,7 @@ class MainActivity : Activity() {
         (::landscape.isInitialized && landscape.isShowing)
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) vault?.touch()
         // iPhone Duo: a swipe up from the bottom edge opens the Duo App Switcher (not the phone's Recents).
         if (::landscape.isInitialized && landscape.isShowing) landscape.noteTouch(ev)
         // Gilbert's eyes follow your finger on the Home Screen.
@@ -1373,6 +1383,10 @@ class MainActivity : Activity() {
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(rotationListener) }
         GameState.unlisten(gameListener)
         GameState.appListeners -= appMoodListener
+        GameState.appListeners -= landDockAppListener
+        vault?.release()
+        runCatching { unregisterReceiver(screenReceiver) }
+        VaultSystem.changed = null
         tapZone?.detach(); tapZone = null
         InfoData.unlisten(infoListener)
         mainHandler.removeCallbacks(infoTicker)
@@ -1561,6 +1575,7 @@ class MainActivity : Activity() {
     private fun attachOverlayIsland() {
         if (overlayIsland != null || !::island.isInitialized) return
         if (islandHiddenNow()) return
+        if (vaultBlocksOverlay()) return
         if (!settings.island || !settings.islandOverApps) return
         val svc = LuncherAccessibility.instance
         val type = when {
@@ -1701,6 +1716,10 @@ class MainActivity : Activity() {
         island.mirror = ov
         ov.setPrivacy(privacyNow.first, privacyNow.second)
         for (a in island.snapshot()) ov.put(a)
+        ov.onChanged = { landDock?.refresh() }
+        // Sideways: start docked at the right edge (never flash the top-centre pill first).
+        if (isSideways() && settings.islandLandDock) holder.visibility = View.INVISIBLE
+        holder.post { syncLandDock() }
         // It may already be showing (Gilbert, music…): make sure it takes taps over other apps right away.
         holder.post { syncOverlayTouch() }
     }
@@ -1762,7 +1781,9 @@ class MainActivity : Activity() {
             val now = isSideways()
             if (now == wasSideways) return
             wasSideways = now
-            root.post { positionOverlay() }
+            // Turned sideways: hide the top-centre pill at once (the dock takes over); upright: it returns.
+            if (now && settings.islandLandDock) overlayRoot?.visibility = View.INVISIBLE
+            root.post { positionOverlay(); if (overlayRoot != null) syncLandDock() }
         }
     }
 
@@ -1800,7 +1821,7 @@ class MainActivity : Activity() {
     private val overlayKeeper: Runnable = object : Runnable {
         override fun run() {
             if (isActive || isFinishing || !::island.isInitialized) return
-            if (!SettingsActivity.visible && settings.island && settings.islandOverApps &&
+            if (!SettingsActivity.visible && settings.island && settings.islandOverApps && !vaultBlocksOverlay() &&
                 overlayRoot?.isAttachedToWindow != true) {
                 runCatching { detachOverlayIsland(); attachOverlayIsland() }
             }
@@ -1842,6 +1863,7 @@ class MainActivity : Activity() {
         if (!android.animation.ValueAnimator.areAnimatorsEnabled()) 0f else settings.animScale
 
     private fun detachOverlayIsland() {
+        detachLandDock()
         island.mirror = null
         val r = overlayRoot
         if (r != null) runCatching { overlayWm?.removeViewImmediate(r) }
@@ -1860,7 +1882,8 @@ class MainActivity : Activity() {
         val tl = overlayTouchLp ?: return
         val ov = overlayIsland ?: return
         if (!holder.isAttachedToWindow || !pad.isAttachedToWindow) return
-        val shown = ov.shownNow()
+        // Docked sideways: the top-centre island takes no touches at all (the dock window has its own).
+        val shown = ov.shownNow() && landDock == null && holder.visibility == View.VISIBLE
         var box: OverlayGeometry.Box? = null
         if (shown) {
             val loc = IntArray(2)
@@ -1887,6 +1910,218 @@ class MainActivity : Activity() {
         }
         runCatching { overlayWm?.updateViewLayout(pad, tl) }
     }
+
+
+    // ================================================================ ODIN'S VAULT (home-only inactivity lock)
+
+    private var vault: VaultController? = null
+    private var vaultCard: View? = null
+    private var vaultCardGen = -1
+
+    private val screenReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            when (i.action) {
+                // Locked/screen off: with private previews hidden, nothing of the launcher floats over the lock screen.
+                Intent.ACTION_SCREEN_OFF -> if (vaultPrivacyOn()) { runCatching { detachOverlayIsland() } }
+            }
+        }
+    }
+
+    private fun vaultPrivacyOn() = settings.vaultEnabled && settings.vaultHidePreviews
+
+    /** The floating island must not appear above the keyguard while the Vault keeps previews private. */
+    private fun vaultBlocksOverlay() = vaultPrivacyOn() && VaultSystem.keyguardLocked(this)
+
+    private fun setupVault() {
+        vault = VaultController(this, settings, mainHandler,
+            warning = { first, left, gen -> showVaultWarning(first, left, gen) },
+            hideWarning = { hideVaultWarning() },
+            beforeLock = {
+                // Security first: no StandBy, landscape page, open island or previews while Android locks.
+                if (::standBy.isInitialized) standBy.hide(immediate = true)
+                if (::landscape.isInitialized) landscape.hide(immediate = true)
+                if (::sideClock.isInitialized) sideClock.hide(immediate = true)
+                if (::island.isInitialized) island.collapse(animate = false)
+                if (Motion.scale > 0f) content.animate().alpha(0.55f).setDuration(120).start()
+            },
+            restore = { restoreAfterVault() })
+        VaultSystem.changed = { mainHandler.post { vault?.sync() } }
+        ContextCompat.registerReceiver(this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
+    }
+
+    /** Android confirmed the unlock: the Home Screen comes back with a short, restrained fade/scale. */
+    private fun restoreAfterVault() {
+        content.animate().cancel()
+        if (Motion.scale <= 0f) { content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f; return }
+        content.alpha = 0f; content.scaleX = 0.98f; content.scaleY = 0.98f
+        content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((220 * Motion.scale).toLong())
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+    }
+
+    private fun vaultActivity(left: Int, gen: Int): IslandActivity {
+        val accent = if (ThemeEngine.accent == Color.WHITE) 0xFFE8D2A6.toInt() else ThemeEngine.accent
+        return IslandActivity("vault", null, R.drawable.ic_cc_lock, accent, "ODIN'S VAULT", "Securing in ${left}s",
+            "${left}s", false, accent, actions = listOf("Keep unlocked" to { vault?.keepUnlocked(gen) }))
+    }
+
+    /**
+     * The warning: upright it opens the Dynamic Island (other activities stay in memory); on the
+     * sideways pages (StandBy, Sideways Clock) or with the island off, a launcher-owned card with the
+     * same Keep unlocked action appears instead (at the landscape right side).
+     */
+    private fun showVaultWarning(first: Boolean, left: Int, gen: Int) {
+        val sideways = ::standBy.isInitialized && (standBy.isShowing || sideClock.isShowing || landscape.isShowing)
+        val useIsland = !sideways && ::island.isInitialized && settings.island && island.enabled
+        if (useIsland) {
+            removeVaultCard()
+            val a = vaultActivity(left, gen)
+            if (first || !island.isOpenOn("vault")) island.showUrgent(a) else island.put(a)
+            return
+        }
+        val turn = when { !sideways -> 0f; sideClock.isShowing -> sideClock.turn; landscape.isShowing -> landscape.turn; else -> standBy.turn }
+        val card = (vaultCard as? LinearLayout)?.takeIf { vaultCardGen == gen } ?: buildVaultCard(gen, turn)
+        (card.getChildAt(1) as? TextView)?.text = "Securing in ${left}s"
+    }
+
+    private fun buildVaultCard(gen: Int, turn: Float): LinearLayout {
+        removeVaultCard()
+        val accent = if (ThemeEngine.accent == Color.WHITE) 0xFFE8D2A6.toInt() else ThemeEngine.accent
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(20), dp(14), dp(20), dp(12))
+            background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xF2141416.toInt()); setStroke(maxOf(1, dp(1)), Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent))) }
+            elevation = dp(12).toFloat()
+            isClickable = true
+            contentDescription = "ODIN'S VAULT warning"
+        }
+        card.addView(TextView(this).apply { text = "ODIN'S VAULT"; setTextColor(accent); textSize = 12f; letterSpacing = 0.08f
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) })
+        card.addView(TextView(this).apply { setTextColor(Color.WHITE); textSize = 17f; fontFeatureSettings = "tnum"
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(2) })
+        card.addView(TextView(this).apply {
+            text = "Keep unlocked"; setTextColor(Color.BLACK); textSize = 15f; gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(accent) }
+            setOnClickListener { vault?.keepUnlocked(gen) }
+        }, LinearLayout.LayoutParams(dp(180), dp(48)).apply { topMargin = dp(10) })
+        val lp = FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT)
+        // Sideways: the card sits at the landscape page's right side, upright for the reader.
+        //   turn  90 → the page's right edge is the portrait bottom; turn -90 → the portrait top.
+        lp.gravity = when {
+            turn > 45f -> Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            turn < -45f -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            else -> Gravity.TOP or Gravity.CENTER_HORIZONTAL
+        }
+        val safe = dp(if (turn == 0f) 56 else 90)
+        if (lp.gravity and Gravity.BOTTOM == Gravity.BOTTOM) lp.bottomMargin = safe else lp.topMargin = safe
+        card.rotation = turn
+        root.addView(card, lp)
+        vaultCard = card; vaultCardGen = gen
+        if (Motion.scale > 0f) { card.alpha = 0f; card.scaleX = 0.92f; card.scaleY = 0.92f
+            card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((240 * Motion.scale).toLong()).start() }
+        return card
+    }
+
+    private fun removeVaultCard() {
+        vaultCard?.let { c -> (c.parent as? android.view.ViewGroup)?.removeView(c) }
+        vaultCard = null; vaultCardGen = -1
+    }
+
+    private fun hideVaultWarning() {
+        removeVaultCard()
+        if (::island.isInitialized) {
+            if (island.isOpenOn("vault")) island.collapse(animate = true)
+            island.remove("vault")
+        }
+    }
+
+    // ================================================================ Landscape dock (over apps, sideways)
+
+    private var landDock: IslandDock? = null
+    private var landDockLp: android.view.WindowManager.LayoutParams? = null
+
+    private fun landDockWanted(): Boolean {
+        val r = overlayRoot ?: return false
+        if (!r.isAttachedToWindow || overlayIsland == null) return false
+        if (!isSideways() || !settings.islandLandDock) return false
+        val fg = GameState.foreground
+        return fg == null || fg !in settings.islandLandOptOut
+    }
+
+    /** The dock replaces the top-centre island while sideways (activity data stays in memory). */
+    private fun syncLandDock() {
+        val want = landDockWanted()
+        if (want) {
+            if (landDock == null && !attachLandDock()) { overlayRoot?.visibility = View.VISIBLE; syncOverlayTouch(); return }
+            overlayIsland?.collapse(animate = false)
+            overlayRoot?.visibility = View.INVISIBLE
+            landDock?.apply { showHandle = settings.islandLandHandle; peekMs = settings.islandLandPeekSec * 1000L
+                openMs = settings.islandLandOpenSec * 1000L; tapReveal = settings.islandLandTapReveal; refresh() }
+            positionLandDock()
+        } else {
+            detachLandDock()
+            overlayRoot?.visibility = View.VISIBLE
+        }
+        syncOverlayTouch()
+    }
+
+    /** Right edge, vertical middle, clear of the nav bar, cutout and the back-gesture zone. */
+    private fun landDockRightInset(): Int {
+        var r = 0
+        if (Build.VERSION.SDK_INT >= 30) runCatching {
+            val ins = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.windowInsets
+            val bars = ins.getInsetsIgnoringVisibility(android.view.WindowInsets.Type.systemBars() or android.view.WindowInsets.Type.displayCutout())
+            val gest = ins.getInsets(android.view.WindowInsets.Type.systemGestures())
+            r = maxOf(bars.right, gest.right)
+        }
+        return r + dp(2)
+    }
+
+    private fun positionLandDock() {
+        val d = landDock ?: return
+        val l = landDockLp ?: return
+        val x = landDockRightInset()
+        if (l.x != x) { l.x = x; runCatching { overlayWm?.updateViewLayout(d, l) } }
+    }
+
+    private fun attachLandDock(): Boolean {
+        val wm = overlayWm ?: return false
+        val type = overlayLp?.type ?: return false
+        val dock = IslandDock(this)
+        dock.source = { overlayIsland?.liveList() ?: emptyList() }
+        dock.haptics = { settings.haptics }
+        val lp = android.view.WindowManager.LayoutParams(1, 1, type,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            android.graphics.PixelFormat.TRANSLUCENT).apply {
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            x = landDockRightInset()
+            HighRefresh.apply(this@MainActivity, this)
+            if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        // The window is always exactly the visible handle / capsule / panel: touches elsewhere go to the app.
+        dock.onWindow = { w, h ->
+            val none = w <= 0 || h <= 0
+            lp.width = if (none) 1 else w; lp.height = if (none) 1 else h
+            lp.flags = if (none) lp.flags or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                else lp.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            dock.visibility = if (none) View.INVISIBLE else View.VISIBLE
+            if (dock.isAttachedToWindow) runCatching { wm.updateViewLayout(dock, lp) }
+        }
+        if (runCatching { wm.addView(dock, lp) }.isFailure) return false
+        landDock = dock; landDockLp = lp
+        dock.refresh()
+        return true
+    }
+
+    private fun detachLandDock() {
+        val d = landDock ?: return
+        runCatching { overlayWm?.removeViewImmediate(d) }
+        landDock = null; landDockLp = null
+    }
+
+    private val landDockAppListener: (String) -> Unit = { _ -> mainHandler.post { if (overlayRoot != null) syncLandDock() } }
 
     // ================================================================ Side island, quick controls, sidebar, hello
 
@@ -8022,6 +8257,8 @@ class MainActivity : Activity() {
             island.swipeCollapse = settings.islandSwipeCollapse
             IslandFrames.on = settings.islandFrameCheck
             island.keepOpenPanel = settings.islandKeepOpen
+            vault?.sync()
+            if (overlayRoot != null) syncLandDock()
             island.revealBySpace = settings.islandRevealSpace
             // The same functions drive the side bubble and the tap-to-peek on the resting island.
             val modes = if ((settings.ios("split") && settings.islandSideFns) || settings.islandPeek) sideModes() else emptyList()

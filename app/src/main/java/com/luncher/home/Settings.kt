@@ -807,6 +807,52 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("s_isl_swipe_close", true)
         set(v) = put("s_isl_swipe_close", v)
     /** Measure island animation frame timing on this phone (off by default). */
+    // ---------------- ODIN'S VAULT (preferences only — never a credential, never an "unlocked" flag)
+    /** The owner's choice to use the Vault. Protection also needs Android's screen lock + lock permission. */
+    var vaultEnabled: Boolean
+        get() = p.getBoolean("v_enabled", false)
+        set(v) = put("v_enabled", v)
+    var vaultActivateSec: Int
+        get() = VaultTiming.clampActivate(p.getInt("v_activate_s", VaultTiming.DEFAULT_ACTIVATE_S))
+        set(v) = put("v_activate_s", VaultTiming.clampActivate(v))
+    var vaultWarningSec: Int
+        get() = VaultTiming.clampWarning(p.getInt("v_warning_s", VaultTiming.DEFAULT_WARNING_S))
+        set(v) = put("v_warning_s", VaultTiming.clampWarning(v))
+    /** While the phone is locked, the launcher's floating island stays hidden (no previews over the lock screen). */
+    var vaultHidePreviews: Boolean
+        get() = p.getBoolean("v_hide_previews", true)
+        set(v) = put("v_hide_previews", v)
+    var vaultOrbAnim: Boolean
+        get() = p.getBoolean("v_orb_anim", true)
+        set(v) = put("v_orb_anim", v)
+    var vaultHaptics: Boolean
+        get() = p.getBoolean("v_haptics", true)
+        set(v) = put("v_haptics", v)
+
+    // ---------------- Dynamic Island › Landscape behaviour
+    /** Over apps turned sideways: the island docks at the right edge as a small handle (swipe in to reveal). */
+    var islandLandDock: Boolean
+        get() = p.getBoolean("s_isl_land_dock", true)
+        set(v) = put("s_isl_land_dock", v)
+    /** Show the small handle while docked (off = nothing visible; reveal from Settings or turn upright). */
+    var islandLandHandle: Boolean
+        get() = p.getBoolean("s_isl_land_handle", true)
+        set(v) = put("s_isl_land_handle", v)
+    var islandLandPeekSec: Int
+        get() = p.getInt("s_isl_land_peek_s", 3).coerceIn(2, 15)
+        set(v) = put("s_isl_land_peek_s", v)
+    var islandLandOpenSec: Int
+        get() = p.getInt("s_isl_land_open_s", 8).coerceIn(4, 30)
+        set(v) = put("s_isl_land_open_s", v)
+    /** Accessibility: a tap on the handle reveals too (default: inward swipe only). */
+    var islandLandTapReveal: Boolean
+        get() = p.getBoolean("s_isl_land_tap", false)
+        set(v) = put("s_isl_land_tap", v)
+    /** Apps where the landscape dock stays fully hidden (package names). */
+    var islandLandOptOut: Set<String>
+        get() = p.getStringSet("s_isl_land_optout", emptySet())?.toSet() ?: emptySet()
+        set(v) { p.edit().putStringSet("s_isl_land_optout", v).putInt("s_version", version + 1).apply() }
+
     var islandKeepOpen: Boolean
         get() = p.getBoolean("s_isl_keep_open", true)
         set(v) = put("s_isl_keep_open", v)

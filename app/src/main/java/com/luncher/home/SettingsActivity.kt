@@ -43,7 +43,9 @@ class SettingsActivity : Activity() {
         Category("look", "Appearance", 0xFF0A84FF.toInt(), R.drawable.ic_cc_contrast, listOf("APPEARANCE", "THEME", "WALLPAPER")),
         Category("home", "Home Screen & Widgets", 0xFF5E5CE6.toInt(), R.drawable.ic_set_grid, listOf("APPS", "HOME SCREEN", "DOCK", "APP LIBRARY", "WIDGETS")),
         Category("island", "Dynamic Island", 0xFF1C1C1E.toInt(), R.drawable.ic_set_island,
-            listOf("DYNAMIC ISLAND", "ISLAND TOOLS", "SIDE ISLAND", "CHAT WINDOW", "ISLAND CONTENT", "ISLAND SERVICES")),
+            listOf("DYNAMIC ISLAND", "LANDSCAPE BEHAVIOR", "ISLAND TOOLS", "SIDE ISLAND", "CHAT WINDOW", "ISLAND CONTENT", "ISLAND SERVICES")),
+        Category("vault", "ODIN'S VAULT", 0xFF2C2C2E.toInt(), R.drawable.ic_cc_lock,
+            listOf("ODIN'S VAULT", "AUTOMATIC PROTECTION", "AUTHENTICATION", "PRIVACY & SUPPORT", "APPEARANCE ")),
         Category("sidebar", "Sidebar", 0xFFFF9F0A.toInt(), R.drawable.ic_set_sidebar, listOf("SIDEBAR")),
         Category("motion", "Animations & Gestures", 0xFFFF375F.toInt(), R.drawable.ic_set_hand, listOf("ANIMATIONS", "GESTURES")),
         Category("sound", "Sounds & Haptics", 0xFFFF453A.toInt(), R.drawable.ic_cc_bell, listOf("SOUNDS")),
@@ -55,7 +57,7 @@ class SettingsActivity : Activity() {
             listOf("ALL IPHONE FEATURES", "LOOK & MOTION", "HOME SCREEN · ICONS", "WIDGETS", "ISLAND · NOTIFICATIONS · CONTROL CENTRE", "SEARCH · FOCUS · EXTRAS")),
         Category("general", "General", 0xFF8E8E93.toInt(), R.drawable.ic_set_gear, listOf("GENERAL", "RESET"))
     )
-    private val groups = listOf(listOf("setup"), listOf("ios"), listOf("look", "home", "island", "gilbert", "sidebar"), listOf("motion", "sound", "phone"), listOf("backup", "general"))
+    private val groups = listOf(listOf("setup"), listOf("vault"), listOf("ios"), listOf("look", "home", "island", "gilbert", "sidebar"), listOf("motion", "sound", "phone"), listOf("backup", "general"))
     /** null = the Settings home page. */
     private var page: String? = null
     private lateinit var scrollView: ScrollView
@@ -960,6 +962,32 @@ class SettingsActivity : Activity() {
         toggle(chatSec, "Reply Box", "Answer from the chat window — works with any app that has Reply in its notifications " +
             "(Messenger, WhatsApp, Telegram, Instagram, SMS, Discord…)", s.sideReply) { s.sideReply = it }
 
+
+        // ---------------- Dynamic Island › Landscape behaviour (over apps, phone sideways)
+        val land = section("LANDSCAPE BEHAVIOR")
+        if (land.parent != null) {
+            toggle(land, "Dock on the Right", "Sideways over apps, the island waits as a small handle at the right edge " +
+                "instead of a pill over your game or video. Swipe in from the handle to reveal it; swipe right to dock again.",
+                s.islandLandDock) { s.islandLandDock = it }
+            toggle(land, "Show Handle", "Off: nothing is visible while docked (turn the phone upright to use the island).",
+                s.islandLandHandle) { s.islandLandHandle = it }
+            toggle(land, "Tap Handle to Reveal", "Accessibility: a single tap on the handle reveals too (swipe still works). " +
+                "TalkBack can always activate the handle.", s.islandLandTapReveal) { s.islandLandTapReveal = it }
+            slider(land, "Compact Timeout", 2, 15, s.islandLandPeekSec, { "$it s" }) { s.islandLandPeekSec = it }
+            slider(land, "Expanded Timeout", 4, 30, s.islandLandOpenSec, { "$it s" }) { s.islandLandOpenSec = it }
+            val out = s.islandLandOptOut
+            button(land, if (out.isEmpty()) "Hide in Specific Apps…" else "Hidden in ${out.size} app${if (out.size == 1) "" else "s"}…",
+                0xFF0A84FF.toInt()) {
+                chooseApps("Hide the dock in", launchableApps(), s.islandLandOptOut) { s.islandLandOptOut = it }
+            }
+            info(land, "Reduced motion: when Android's \"Remove animations\" is on, the dock moves without springs. " +
+                "Updates never pop the dock open on their own, and touches outside the handle or panel always go to the app.")
+        }
+
+        // ---------------- ODIN'S VAULT (home-only inactivity lock; Android owns the lock and credentials)
+        val vHead = section("ODIN'S VAULT")
+        if (vHead.parent != null) buildVault(vHead)
+
         // What may appear in the island
         val content = section("ISLAND CONTENT")
         for ((type, label, sub) in listOf(
@@ -1259,6 +1287,11 @@ class SettingsActivity : Activity() {
     @Deprecated("Classic result API is fine here")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (VaultSystem.onActivityResult(requestCode, resultCode)) return
+        if (requestCode == REQ_VAULT_ADMIN || requestCode == REQ_VAULT_LOCKSET || requestCode == REQ_VAULT_BIO) {
+            // Re-read what Android now reports (permission granted? screen lock set?).
+            VaultSystem.changed?.invoke(); rebuild(); return
+        }
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
@@ -1474,6 +1507,150 @@ class SettingsActivity : Activity() {
             s.islandNoteApps = chosen
             if (chosen.isNotEmpty()) s.islandNoteMode = "chosen"
         }
+    }
+
+
+    // ================================================================ ODIN'S VAULT settings
+
+    /**
+     * Sensitive Vault changes need a fresh Android authentication (biometric or device credential).
+     * Only a real success applies the change; cancel/failure rebuilds the page so nothing changes.
+     * Before any screen lock exists there is nothing to authenticate against, so changes apply directly.
+     */
+    private fun vaultAuth(title: String, enabling: Boolean = false, apply: () -> Unit) {
+        val need = VaultSystem.deviceSecure(this) && (s.vaultEnabled || enabling)
+        if (!need) { apply(); rebuild(); return }
+        VaultSystem.verify(this, title, REQ_VAULT_AUTH) { ok, why ->
+            if (ok) apply()
+            else android.widget.Toast.makeText(this, "Not changed: ${why ?: "authentication cancelled"}", android.widget.Toast.LENGTH_SHORT).show()
+            rebuild()
+        }
+    }
+
+    private fun vaultStatus(): VaultState {
+        if (!s.vaultEnabled) return VaultState.DISABLED
+        if (!VaultSystem.readiness(this).ready) return VaultState.SETUP_REQUIRED
+        return VaultState.READY
+    }
+
+    private fun buildVault(head: LinearLayout) {
+        val st = vaultStatus()
+        val ready = VaultSystem.readiness(this)
+        // Status header: orb + state.
+        val hdr = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(16))
+        }
+        hdr.addView(VaultOrbView(this).apply { animate = s.vaultOrbAnim && st != VaultState.DISABLED; alpha = if (st == VaultState.DISABLED) 0.45f else 1f },
+            LinearLayout.LayoutParams(dp(96), dp(96)))
+        val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
+        ht.addView(TextView(this).apply {
+            text = st.label; setTextColor(Color.WHITE); textSize = 24f
+            typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
+        })
+        ht.addView(subtitle(when (st) {
+            VaultState.DISABLED -> "Off. Your phone locks only the way Android normally does."
+            VaultState.SETUP_REQUIRED -> buildString {
+                append("Needs: ")
+                append(listOfNotNull(if (!ready.deviceSecure) "a screen lock" else null,
+                    if (!ready.lockAuthorized) "the lock permission" else null).joinToString(" and "))
+                append(". Until then nothing is protected.")
+            }
+            else -> "Watching starts whenever the Home Screen is in front. Total time until lock: " +
+                VaultTiming.format(s.vaultActivateSec + s.vaultWarningSec) + "."
+        }))
+        hdr.addView(ht, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        addRow(head, hdr)
+        toggle(head, "Enable Vault", "Locks the phone after the Home Screen sits unused. Home Screen only: an open app or game never starts it.",
+            s.vaultEnabled) { on ->
+            vaultAuth(if (on) "Turn on ODIN'S VAULT" else "Turn off ODIN'S VAULT", enabling = on) { s.vaultEnabled = on }
+        }
+        if (s.vaultEnabled && !ready.deviceSecure)
+            button(head, "Set a Screen Lock…", 0xFF0A84FF.toInt()) { VaultSystem.openScreenLockSetup(this, REQ_VAULT_LOCKSET) }
+        if (s.vaultEnabled && !ready.lockAuthorized)
+            button(head, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
+
+        // AUTOMATIC PROTECTION
+        val auto = section("AUTOMATIC PROTECTION")
+        val actOpts = VaultTiming.ACTIVATE_CHOICES.map { it.toString() to VaultTiming.format(it) } + ("custom" to "Custom…")
+        val curAct = s.vaultActivateSec.let { if (it in VaultTiming.ACTIVATE_CHOICES) it.toString() else "custom" }
+        chips(auto, "Activate After" + if (curAct == "custom") " · ${VaultTiming.format(s.vaultActivateSec)}" else "", actOpts, curAct) { k ->
+            if (k == "custom") vaultCustomTime() else vaultAuth("Change ODIN'S VAULT timing") { s.vaultActivateSec = VaultTiming.clampActivate(k.toInt()) }
+        }
+        chips(auto, "Warning Countdown", VaultTiming.WARNING_CHOICES.map { it.toString() to "${it} s" }, s.vaultWarningSec.toString()) { k ->
+            vaultAuth("Change ODIN'S VAULT warning") { s.vaultWarningSec = VaultTiming.clampWarning(k.toInt()) }
+        }
+        info(auto, "Total time until lock: ${VaultTiming.format(s.vaultActivateSec + s.vaultWarningSec)} of no touches on the Home Screen. " +
+            "The warning shows a countdown with Keep Unlocked. Leaving the Home Screen cancels it; coming back starts fresh. Turning the phone doesn't reset it.")
+
+        // AUTHENTICATION (status + Android's own setup; the launcher never sees credentials)
+        val auth = section("AUTHENTICATION")
+        info(auth, "Passcode / pattern: ${if (ready.deviceSecure) "Set" else "Not set"}")
+        button(auth, if (ready.deviceSecure) "Change in Android Security…" else "Set Up in Android Security…", 0xFF0A84FF.toInt()) {
+            VaultSystem.openScreenLockSetup(this, REQ_VAULT_LOCKSET)
+        }
+        info(auth, "Android has one primary screen lock (PIN, pattern or password). It's used to unlock and as the fallback for face and fingerprint.")
+        val bio = VaultSystem.biometricStatus(this)
+        info(auth, "Fingerprint: " + (if (VaultSystem.hasFingerprintHardware(this)) "Hardware present" else "No hardware") +
+            "\nFace: " + (if (VaultSystem.hasFaceHardware(this)) "Hardware present" else "Not reported by this phone") +
+            "\nBiometrics enrolled: $bio" +
+            "\n(Android doesn't say which biometric is enrolled, so the Vault doesn't guess.)")
+        button(auth, "Set Up Face or Fingerprint…", 0xFF0A84FF.toInt()) { VaultSystem.openBiometricSetup(this, REQ_VAULT_BIO) }
+
+        // PRIVACY & SUPPORT
+        val priv = section("PRIVACY & SUPPORT")
+        toggle(priv, "Hide Private Previews", "While locked, the floating island and launcher previews stay off the lock screen.",
+            s.vaultHidePreviews) { on -> vaultAuth("Change ODIN'S VAULT privacy") { s.vaultHidePreviews = on } }
+        info(priv, "Lock capability: ${if (ready.lockAuthorized) "Allowed (device admin: lock the screen only)" else "Not allowed"}" +
+            "\nDevice credential: ${if (ready.deviceSecure) "Set" else "Not set"}" +
+            "\nEmergency access: System (Android's lock screen keeps Emergency call)")
+        if (ready.lockAuthorized) button(priv, "Remove Lock Permission", 0xFFFF453A.toInt()) {
+            vaultAuth("Remove ODIN'S VAULT lock permission") { VaultSystem.removeLockPermission(this) }
+        } else button(priv, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
+        button(priv, "Test Vault", 0xFF0A84FF.toInt()) {
+            VaultIntro.show(this, s, REQ_VAULT_AUTH) { vaultLockNow() }
+        }
+        button(priv, "Lock Now", 0xFFFF9F0A.toInt()) {
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+                .setTitle("Lock the phone now?")
+                .setMessage("Android locks the screen right away. Unlock with your normal screen lock.")
+                .setPositiveButton("Lock Now") { _, _ -> vaultLockNow() }
+                .setNegativeButton("Cancel", null).show()
+        }
+
+        // APPEARANCE (trailing space keeps this title distinct from the main Appearance page's section)
+        val look = section("APPEARANCE ")
+        toggle(look, "Orb Animation", "The numeric orb turns slowly. Off (or Android's Remove animations): a still orb.",
+            s.vaultOrbAnim) { s.vaultOrbAnim = it; rebuild() }
+        toggle(look, "Haptics", "A light tap when the warning appears and when you keep the phone unlocked.",
+            s.vaultHaptics) { s.vaultHaptics = it }
+    }
+
+    private fun vaultLockNow() {
+        val err = VaultSystem.lockNow(this)
+        android.widget.Toast.makeText(this, if (err == null) "ODIN'S VAULT asked Android to lock" else "Couldn't lock: $err",
+            android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** Custom inactivity time: 30 s, then 1–120 minutes. */
+    private fun vaultCustomTime() {
+        val steps = VaultTiming.CUSTOM_STEPS
+        var idx = steps.indexOfFirst { it >= s.vaultActivateSec }.let { if (it < 0) steps.lastIndex else it }
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(12), dp(22), dp(4)) }
+        val label = TextView(this).apply { setTextColor(Color.WHITE); textSize = 22f; gravity = Gravity.CENTER; text = VaultTiming.format(steps[idx]) }
+        col.addView(label)
+        col.addView(SeekBar(this).apply {
+            max = steps.lastIndex; progress = idx
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(sb: SeekBar, p: Int, u: Boolean) { idx = p; label.text = VaultTiming.format(steps[p]) }
+                override fun onStartTrackingTouch(sb: SeekBar) {}
+                override fun onStopTrackingTouch(sb: SeekBar) {}
+            })
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
+        android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+            .setTitle("Activate After").setView(col)
+            .setPositiveButton("Set") { _, _ -> vaultAuth("Change ODIN'S VAULT timing") { s.vaultActivateSec = VaultTiming.clampActivate(steps[idx]) } }
+            .setNegativeButton("Cancel") { _, _ -> rebuild() }.show()
     }
 
     private fun section(title: String): LinearLayout {
@@ -1754,6 +1931,10 @@ class SettingsActivity : Activity() {
         const val REQ_SETUP = 5105
         const val REQ_IMPORT = 5103
         const val REQ_BRAIN = 5121
+        const val REQ_VAULT_ADMIN = 5130
+        const val REQ_VAULT_LOCKSET = 5131
+        const val REQ_VAULT_BIO = 5132
+        const val REQ_VAULT_AUTH = 5133
 
         fun usageAccessGranted(act: Activity): Boolean = runCatching {
             val ops = act.getSystemService(AppOpsManager::class.java)

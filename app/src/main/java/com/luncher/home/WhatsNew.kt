@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        253 to listOf(
+            "ODIN'S VAULT (new, off by default): a Settings page that locks the phone after the Home Screen sits unused (30 s – 120 min, default 10 min) with a 5–60 s warning and Keep Unlocked. Home Screen only; Android does the real lock",
+            "The Vault needs a screen lock and Android's lock-the-screen permission, and says so (Setup required) until both are on. A failed lock is reported, never shown as Sealed",
+            "Vault changes ask for your face, fingerprint or screen lock first. Test Vault shows the numeric orb and hands over to Android's own check",
+            "Dynamic Island sideways over apps: it now docks as a small handle at the right edge instead of covering games. Swipe in to peek, tap to open, swipe right to dock (Settings › Dynamic Island › Landscape Behavior)"
+        ),
         252 to listOf(
             "Fixed two headers on open panels (Calendar, Microphone, Steps): swiping sideways on an open island also faded the small header back in on top of it. Switching now slides the open content inside the same shape",
             "The open island stays on what you opened or swiped to: a microphone update, a new event or a timer tick no longer swaps the open panel (Settings › Dynamic Island › Keep Open Panel)",
