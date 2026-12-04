@@ -928,7 +928,13 @@ class DynamicIsland(
         sheen.mic = mic; sheen.cam = cam
         pill.foreground = sheen
         sheen.invalidateSelf(); pill.invalidate()
+        // Make room for the dots so they never sit on top of a count or label.
+        compact.setPadding(dp(8), 0, dp(12) + privacySlot(), 0)
+        if (!expanded) refresh()
     }
+
+    /** Extra width at the right end of the small island for the mic/camera dots. */
+    private fun privacySlot(): Int = OverlayGeometry.privacySlotPx(sheen.mic, sheen.cam, act.resources.displayMetrics.density)
     /** Called after you long-press and drag the island somewhere new (dx, dy in px). */
     var onMoved: ((Float, Float) -> Unit)? = null
 
@@ -1017,6 +1023,8 @@ class DynamicIsland(
     fun isExpanded() = expanded
     /** Is the island on screen right now? */
     fun shownNow() = pill.visibility == View.VISIBLE
+    /** Width of the open panel in px (the over-apps window keeps room for it). */
+    fun expandedWidthPx() = expandedW()
 
     fun snapshot(): List<IslandActivity> = activities.values.toList()
 
@@ -1715,18 +1723,18 @@ class DynamicIsland(
         if (a.media != null) {
             val dots = if (visibleList().size > 1) dp(10) else 0
             val text = label.text?.toString().orEmpty()
-            if (text.isEmpty()) return dp(172) + dots
+            if (text.isEmpty()) return dp(172) + dots + privacySlot()
             // padding 8 + art 22 + gap 8 + text + gap 6 + bars 22 + padding 12 (+ a little room)
             val bars = if (a.showBars) dp(28) else 0
             val need = dp(8) + dp(22) + dp(8) + kotlin.math.ceil(label.paint.measureText(text)).toInt() + bars + dp(12) + dp(10) + dots
-            return need.coerceIn(dp(172) + dots, screenW() - dp(40))
+            return (need + privacySlot()).coerceIn(dp(172) + dots, screenW() - dp(40))
         }
         val textW = label.paint.measureText(a.title).toInt().coerceAtMost(dp(150))
         val trailW = a.trailing?.let { trailing.paint.measureText(it).toInt() + dp(6) } ?: 0
         val barsW = (if (a.showBars) dp(28) else 0) + (if (a.accessory != null) dp(28) else 0)
         val count = visibleList().size
         val dotsW = if (count > 1) dp(10) else 0
-        return (dp(8) + dp(22) + dp(8) + textW + barsW + trailW + dp(14) + dotsW)
+        return (dp(8) + dp(22) + dp(8) + textW + barsW + trailW + dp(14) + dotsW + privacySlot())
             .coerceIn(dp(120), screenW().coerceAtLeast(dp(300)) - dp(60))
     }
 
@@ -2125,11 +2133,16 @@ class DynamicIsland(
         bindExpanded(a)
         Motion.scaleTo(pill, 1f, Motion.FLUID)
         pill.animate().translationX(0f).setDuration((260 * Motion.scale).toLong()).start()
-        compact.animate().alpha(0f).setDuration((140 * Motion.scale).toLong()).withLayer().start()
-        expandedView.visibility = View.VISIBLE
-        expandedView.alpha = 0f
-        expandedView.animate().alpha(1f).setStartDelay((70 * Motion.scale).toLong()).setDuration((300 * Motion.scale).toLong())
-            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).withLayer().start()
+        val gen = ++transitionGen
+        // Crossfade: the open content starts at once (from wherever it is if a close was interrupted)
+        // while the small content fades out in place — the island is never an empty black shell.
+        compact.animate().cancel()
+        compact.animate().alpha(0f).setStartDelay(0).setDuration((120 * Motion.scale).toLong()).withLayer().start()
+        expandedView.animate().cancel()
+        if (expandedView.visibility != View.VISIBLE) { expandedView.alpha = 0f; expandedView.visibility = View.VISIBLE }
+        expandedView.animate().alpha(1f).setStartDelay(0).setDuration((200 * Motion.scale).toLong())
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).withLayer()
+            .withEndAction { if (gen == transitionGen && expanded) expandedView.alpha = 1f }.start()
         expandedView.measure(
             View.MeasureSpec.makeMeasureSpec(expandedW(), View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
@@ -2165,14 +2178,17 @@ class DynamicIsland(
         quickMode = false
         catcher?.let { root.removeView(it) }
         catcher = null
+        val gen = ++transitionGen
         expandedView.animate().cancel()
         if (animate && Motion.scale > 0f) {
-            expandedView.animate().alpha(0f).setStartDelay(0).setDuration((120 * Motion.scale).toLong()).withLayer()
-                .withEndAction { if (!expanded) expandedView.visibility = View.GONE }.start()
+            // Reverse from the alpha actually on screen; only this close's own end action may hide it.
+            expandedView.animate().alpha(0f).setStartDelay(0).setDuration((150 * Motion.scale).toLong()).withLayer()
+                .withEndAction { if (gen == transitionGen && !expanded) expandedView.visibility = View.GONE }.start()
         } else expandedView.visibility = View.GONE
-        compact.alpha = 0f
-        compact.animate().alpha(1f).setStartDelay(if (animate) (90 * Motion.scale).toLong() else 0)
-            .setDuration(if (animate) (220 * Motion.scale).toLong() else 0).withLayer().start()
+        // The small content comes back straight away, overlapping the fade-out (no blank shell).
+        compact.animate().cancel()
+        compact.animate().alpha(1f).setStartDelay(0)
+            .setDuration(if (animate) (180 * Motion.scale).toLong() else 0).withLayer().start()
         Motion.scaleTo(pill, sizeScale, Motion.FLUID)
         pill.animate().translationX(offsetX).setDuration((260 * Motion.scale).toLong()).start()
         val cur = current()
@@ -2236,6 +2252,9 @@ class DynamicIsland(
         heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate(); if (expanded) borderView.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
     }
 
+    /** Bumped on every expand/collapse; an end action from an older transition does nothing. */
+    private var transitionGen = 0
+
     /** Current animated shape size (0 = the view's own size). */
     private var visW = 0
     private var visH = 0
@@ -2258,6 +2277,9 @@ class DynamicIsland(
 
     /** The small (compact) contents keep the target size, centred, so they never sit in a too-big box. */
     private fun fitChildren(w: Int, h: Int) {
+        // While opening/open, the small contents keep their own size and fade out in place:
+        // stretching them to the panel width parked the compact icon and count at the panel edges.
+        if (expanded) return
         for (v in listOf(compact, face)) {
             val clp = v.layoutParams as? FrameLayout.LayoutParams ?: continue
             if (clp.width != w || clp.height != h) {

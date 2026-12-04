@@ -188,15 +188,19 @@ class IslandBorderProgress(ctx: Context) {
     private val seg = Path()
     private val pm = PathMeasure()
     private val r = RectF()
-    private var key = ""
+    private var kL = Float.NaN
+    private var kT = 0f
+    private var kW = 0f
+    private var kH = 0f
+    private var kR = 0f
     private var len = 0f
 
     fun draw(c: Canvas, left: Float, top: Float, w: Float, h: Float, radius: Float, fraction: Float, color: Int = TIMER_ORANGE) {
         val sw = 5f * d
         track.strokeWidth = sw; bar.strokeWidth = sw; bar.color = color
-        val k = "$left|$top|$w|$h|$radius"
-        if (k != key) {
-            key = k
+        // Compared as numbers: no string built every frame.
+        if (left != kL || top != kT || w != kW || h != kH || radius != kR) {
+            kL = left; kT = top; kW = w; kH = h; kR = radius
             val i = sw / 2f + 2f * d
             r.set(left + i, top + i, left + w - i, top + h - i)
             val rad = (radius - i).coerceAtLeast(0f).coerceAtMost(minOf(r.width(), r.height()) / 2f)

@@ -1511,6 +1511,10 @@ class MainActivity : Activity() {
     private var overlayRoot: FrameLayout? = null
     private var overlayWm: android.view.WindowManager? = null
     private var overlayLp: android.view.WindowManager.LayoutParams? = null
+    /** Small touch window over the island's visible bounds (the render window never takes touches). */
+    private var overlayTouch: View? = null
+    private var overlayTouchLp: android.view.WindowManager.LayoutParams? = null
+    private var overlayTouching = false
 
     /** When you leave the Home Screen, a copy of the island floats over the app you open. */
     /** Hidden by three quick taps: no island and no touch area until you're back on the Home Screen (or 30 min). */
@@ -1588,12 +1592,13 @@ class MainActivity : Activity() {
         ov.settleInstantly(900)
         ov.applyLook()
         ov.setTopInset(0)
+        // Render window: always the full screen width and never touchable. Its width never changes,
+        // so the island's centre stays at screenW/2 + x while it opens and closes (no sideways jump).
         val lp = android.view.WindowManager.LayoutParams(
-            WRAP_CONTENT, WRAP_CONTENT, type,
+            OverlayGeometry.renderWindowWidth(screenNow().first), WRAP_CONTENT, type,
             android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
                 android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
-                android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
                 android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
             android.graphics.PixelFormat.TRANSLUCENT
         ).apply {
@@ -1603,23 +1608,42 @@ class MainActivity : Activity() {
             if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode =
                 android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        // Only take touches while something is showing; tapping outside folds it back.
-        ov.onShownChanged = { shown ->
-            val l = overlayLp
-            if (l != null && overlayRoot?.isAttachedToWindow == true) {
-                l.flags = if (shown) l.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
-                    else l.flags or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
-                runCatching { overlayWm?.updateViewLayout(overlayRoot, l) }
+        // Touch window: sits exactly over the island and hands every touch to the island's views.
+        // It only takes touches while the island is showing; a tap anywhere else folds it back.
+        val pad = object : View(this) {
+            override fun onTouchEvent(e: MotionEvent): Boolean {
+                if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) { ov.collapse(); return false }
+                when (e.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> overlayTouching = true
+                    MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> overlayTouching = false
+                }
+                val me = IntArray(2); getLocationOnScreen(me)
+                val them = IntArray(2); holder.getLocationOnScreen(them)
+                val (ox, oy) = OverlayGeometry.forwardOffset(me[0], me[1], them[0], them[1])
+                val fwd = MotionEvent.obtain(e)
+                fwd.offsetLocation(ox, oy)
+                val handled = runCatching { holder.dispatchTouchEvent(fwd) }.getOrDefault(false)
+                fwd.recycle()
+                if (!overlayTouching) holder.post { syncOverlayTouch() }
+                return handled || e.actionMasked == MotionEvent.ACTION_DOWN
             }
         }
-        holder.setOnTouchListener { _, e ->
-            if (e.actionMasked == MotionEvent.ACTION_OUTSIDE) ov.collapse()
-            false
+        val tlp = android.view.WindowManager.LayoutParams(
+            1, 1, type,
+            android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                android.view.WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
+                android.view.WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,
+            android.graphics.PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            if (Build.VERSION.SDK_INT >= 28) layoutInDisplayCutoutMode =
+                android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        // Whenever the island changes size (long lyric, opening the player…), keep it fully on screen.
-        holder.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or, _ ->
-            if (r - l != or - ol) holder.post { keepOverlayOnScreen() }
-        }
+        ov.onShownChanged = { _ -> syncOverlayTouch() }
+        // The island's size changes are layouts inside the render window: keep the touch area on it.
+        holder.viewTreeObserver.addOnGlobalLayoutListener { if (!overlayTouching) syncOverlayTouch() }
         // Hold the island over an app and drag it anywhere so it doesn't cover the app's buttons.
         var startX = 0; var startY = 0; var started = false
         ov.onWindowDrag = { dx, dy, done ->
@@ -1628,12 +1652,14 @@ class MainActivity : Activity() {
                 if (!started) { startX = l.x; startY = l.y; started = true }
                 val m = resources.displayMetrics
                 val (sw, sh) = screenNow()
-                l.x = (startX + dx.toInt()).coerceIn(-sw / 2 + dp(40), sw / 2 - dp(40))
+                // Kept where the open panel still fits, so opening it never has to slide the island.
+                l.x = OverlayGeometry.clampAnchorX(startX + dx.toInt(), sw, ov.expandedWidthPx(), dp(6))
                 l.y = (startY + dy.toInt()).coerceIn(0, sh - dp(80))
                 runCatching { overlayWm?.updateViewLayout(overlayRoot, l) }
                 if (done) {
                     started = false
                     keepOverlayOnScreen()
+                    overlayRoot?.post { syncOverlayTouch() }
                     // Saved as the distance from where the island normally sits, separately for
                     // upright and turned sideways.
                     val (bx, by) = overlayBase()
@@ -1645,15 +1671,17 @@ class MainActivity : Activity() {
             }
         }
         if (runCatching { wm.addView(holder, lp) }.isFailure) return
-        DragPass.watch(wm, holder)
+        if (runCatching { wm.addView(pad, tlp) }.isFailure) { runCatching { wm.removeViewImmediate(holder) }; return }
+        DragPass.watch(wm, pad)
         overlayIsland = ov; overlayRoot = holder; overlayWm = wm; overlayLp = lp
+        overlayTouch = pad; overlayTouchLp = tlp
         overlayAttachedAt = android.os.SystemClock.uptimeMillis()
         ov.gameQuiet = GameState.playing
         island.mirror = ov
         ov.setPrivacy(privacyNow.first, privacyNow.second)
         for (a in island.snapshot()) ov.put(a)
         // It may already be showing (Gilbert, music…): make sure it takes taps over other apps right away.
-        holder.post { ov.onShownChanged?.invoke(ov.shownNow()) }
+        holder.post { syncOverlayTouch() }
     }
 
     private var overlaySlide: android.animation.ValueAnimator? = null
@@ -1696,10 +1724,12 @@ class MainActivity : Activity() {
         val r = overlayRoot ?: return
         if (!r.isAttachedToWindow) return
         val (tx, ty) = overlayTarget()
-        if (l.x == tx && l.y == ty) { keepOverlayOnScreen(); return }
+        if (l.x == tx && l.y == ty) { keepOverlayOnScreen(); r.post { syncOverlayTouch() }; return }
         l.x = tx; l.y = ty
+        // Turning the phone changes the screen width: the render window follows it.
+        l.width = OverlayGeometry.renderWindowWidth(screenNow().first)
         runCatching { overlayWm?.updateViewLayout(r, l) }
-        r.post { keepOverlayOnScreen() }
+        r.post { keepOverlayOnScreen(); syncOverlayTouch() }
     }
 
     /** Turning the phone moves the over-apps island to the right spot for that way round. */
@@ -1721,16 +1751,17 @@ class MainActivity : Activity() {
         if (!r.isAttachedToWindow || r.width <= 0) return
         // The screen as it is right now (wider when the phone is turned sideways).
         val (sw, sh) = screenNow()
-        // The window has 30dp of invisible padding on each side around the island itself.
-        val visibleW = r.width - r.paddingLeft - r.paddingRight
-        val maxX = ((sw - visibleW) / 2 - dp(6)).coerceAtLeast(0)
-        val target = l.x.coerceIn(-maxX, maxX)
+        // The window is the full screen width: keep room for the open panel around the anchor.
+        val panelW = overlayIsland?.expandedWidthPx() ?: (r.width - r.paddingLeft - r.paddingRight)
+        if (l.width != OverlayGeometry.renderWindowWidth(sw)) l.width = OverlayGeometry.renderWindowWidth(sw)
+        val target = OverlayGeometry.clampAnchorX(l.x, sw, panelW, dp(6))
         val targetY = l.y.coerceIn(0, (sh - r.height - dp(24)).coerceAtLeast(0))
         if (target == l.x && targetY == l.y) return
         overlaySlide?.cancel()
         // Right after opening an app, snap into place instead of sliding (it should just be there).
         if (android.os.SystemClock.uptimeMillis() - overlayAttachedAt < 1200) {
-            l.x = target; l.y = targetY; runCatching { overlayWm?.updateViewLayout(r, l) }; return
+            l.x = target; l.y = targetY; runCatching { overlayWm?.updateViewLayout(r, l) }
+            r.post { syncOverlayTouch() }; return
         }
         val fx = l.x; val fy = l.y
         overlaySlide = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
@@ -1739,6 +1770,7 @@ class MainActivity : Activity() {
                 val t = it.animatedValue as Float
                 l.x = (fx + (target - fx) * t).roundToInt(); l.y = (fy + (targetY - fy) * t).roundToInt()
                 runCatching { overlayWm?.updateViewLayout(r, l) }
+                if (t >= 1f) r.post { syncOverlayTouch() }
             }
             start()
         }
@@ -1785,7 +1817,47 @@ class MainActivity : Activity() {
         island.mirror = null
         val r = overlayRoot
         if (r != null) runCatching { overlayWm?.removeViewImmediate(r) }
+        overlayTouch?.let { t -> runCatching { overlayWm?.removeViewImmediate(t) } }
         overlayIsland = null; overlayRoot = null; overlayWm = null; overlayLp = null
+        overlayTouch = null; overlayTouchLp = null; overlayTouching = false
+    }
+
+    /**
+     * Puts the over-apps touch window exactly over what the island shows (pill and anything beside
+     * it), touchable only while the island is on screen. Touches anywhere else go to the app below.
+     */
+    private fun syncOverlayTouch() {
+        val holder = overlayRoot ?: return
+        val pad = overlayTouch ?: return
+        val tl = overlayTouchLp ?: return
+        val ov = overlayIsland ?: return
+        if (!holder.isAttachedToWindow || !pad.isAttachedToWindow) return
+        val shown = ov.shownNow()
+        var box: OverlayGeometry.Box? = null
+        if (shown) {
+            val loc = IntArray(2)
+            for (i in 0 until holder.childCount) {
+                val c = holder.getChildAt(i)
+                if (c.visibility != View.VISIBLE || c.width <= 0 || c.height <= 0) continue
+                // Full-size layers (tap catchers, effects) aren't part of the island's shape.
+                if (c.width >= holder.width - holder.paddingLeft - holder.paddingRight && c.height >= holder.height / 2) continue
+                c.getLocationOnScreen(loc)
+                val b = OverlayGeometry.Box(loc[0], loc[1], loc[0] + (c.width * c.scaleX).roundToInt(), loc[1] + (c.height * c.scaleY).roundToInt())
+                box = box?.union(b) ?: b
+            }
+        }
+        val flags0 = tl.flags
+        val (sw, sh) = screenNow()
+        if (box == null) {
+            tl.flags = tl.flags or android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+            if (tl.flags == flags0) return
+        } else {
+            val t = OverlayGeometry.touchBox(box, dp(6), sw, sh)
+            tl.flags = tl.flags and android.view.WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE.inv()
+            if (tl.flags == flags0 && tl.x == t.left && tl.y == t.top && tl.width == t.width && tl.height == t.height) return
+            tl.x = t.left; tl.y = t.top; tl.width = t.width; tl.height = t.height
+        }
+        runCatching { overlayWm?.updateViewLayout(pad, tl) }
     }
 
     // ================================================================ Side island, quick controls, sidebar, hello

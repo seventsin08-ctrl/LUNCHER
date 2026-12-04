@@ -21,6 +21,14 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        238 to listOf(
+            "Dynamic Island over apps no longer jumps sideways when it opens or closes",
+            "Opening and closing crossfade smoothly — never an empty black island",
+            "Small icons no longer get stretched to the edges while the island opens",
+            "Tapping outside the island over apps folds it back; touches elsewhere go to the app",
+            "Mic and camera dots get their own space instead of covering the count",
+            "Softer liquid glass with less white glow at the bottom"
+        ),
         237 to listOf(
             "Fixed: the island no longer flicks to the left when you close it by tapping outside",
             "The side bubble only appears after the island has finished resizing, and only on the right",

@@ -24,7 +24,7 @@ import android.graphics.drawable.Drawable
 class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     /** The dark glass colour: black, or tinted by the song that's playing. */
     var base = Color.BLACK
-        set(v) { if (field != v) { field = v; key = "" }; invalidateSelf() }
+        set(v) { if (field != v) { field = v; keyW = -1f }; invalidateSelf() }
     /** 0..1 how much of the rainbow line shows (it fades out while lyrics take over). */
     var streak = 1f
         set(v) { field = v; invalidateSelf() }
@@ -32,7 +32,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     var maxRadius = Float.MAX_VALUE
     /** Lyrics in the small island: keep the glass lip low so two lines of text stay on dark glass. */
     var lyricMode = false
-        set(v) { if (field != v) { field = v; key = "" } }
+        set(v) { if (field != v) { field = v; keyW = -1f } }
     /** 0..1: where the rainbow light sits along the horizon (animated for the glide). */
     var phase = 0.5f
         set(v) { field = v; invalidateSelf() }
@@ -60,7 +60,6 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     private val m = Matrix()
 
     // Cached geometry + shaders (rebuilt only when this key changes).
-    private var key = ""
     private var w = 0f; private var h = 0f; private var rad = 0f
     private var horizon = 0f; private var sag = 0f
     private var bowlShader: Shader? = null
@@ -87,10 +86,12 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
 
         shape.reset(); r.set(0f, 0f, w, h); shape.addRoundRect(r, rad, rad, Path.Direction.CW)
         bowlShader = LinearGradient(0f, horizon - sag, 0f, h,
-            intArrayOf(0xFF8E8E96.toInt(), 0xFFDCDCE2.toInt(), 0xFFFFFFFF.toInt(), 0xFFF4F4F7.toInt(), 0xFFC9C9D0.toInt()),
+            // Soft silver over the island colour (was solid white: read as a bright bloom at the bottom).
+            intArrayOf(Color.argb(40, 150, 150, 160), Color.argb(70, 205, 205, 215), Color.argb(92, 235, 235, 242),
+                Color.argb(70, 220, 220, 230), Color.argb(46, 170, 170, 182)),
             floatArrayOf(0f, 0.25f, 0.55f, 0.85f, 1f), Shader.TileMode.CLAMP)
         mistShader = LinearGradient(0f, horizon - sag, 0f, horizon + sag + minOf(h * 0.16f, 8f * density),
-            (base and 0x00FFFFFF) or (210 shl 24), Color.TRANSPARENT, Shader.TileMode.CLAMP)
+            (base and 0x00FFFFFF) or (120 shl 24), Color.TRANSPARENT, Shader.TileMode.CLAMP)
         sideShader = LinearGradient(0f, 0f, w, 0f,
             intArrayOf(Color.argb(120, 40, 40, 48), Color.TRANSPARENT, Color.TRANSPARENT, Color.argb(120, 40, 40, 48)),
             floatArrayOf(0f, 0.28f, 0.72f, 1f), Shader.TileMode.CLAMP)
@@ -148,8 +149,8 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         val b = bounds
         if (b.isEmpty) return
         val bw = b.width().toFloat(); val bh = b.height().toFloat()
-        val k = "$bw|$bh|$maxRadius"
-        if (k != key) { key = k; rebuild(bw, bh) }
+        // Compared as numbers: no string built every frame.
+        if (bw != keyW || bh != keyH || maxRadius != keyR) { keyW = bw; keyH = bh; keyR = maxRadius; rebuild(bw, bh) }
         c.save()
         c.translate(b.left.toFloat(), b.top.toFloat())
         c.clipPath(shape)
@@ -204,6 +205,9 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     }
     private var curved = false
     private var waterPx = 0f
+    private var keyW = -1f
+    private var keyH = -1f
+    private var keyR = -1f
 
     override fun setAlpha(alpha: Int) {}
     override fun setColorFilter(colorFilter: ColorFilter?) {}
