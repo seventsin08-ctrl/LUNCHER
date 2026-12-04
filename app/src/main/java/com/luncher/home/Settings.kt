@@ -807,6 +807,12 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("s_isl_swipe_close", true)
         set(v) = put("s_isl_swipe_close", v)
     /** Measure island animation frame timing on this phone (off by default). */
+    var islandKeepOpen: Boolean
+        get() = p.getBoolean("s_isl_keep_open", true)
+        set(v) = put("s_isl_keep_open", v)
+    var islandRevealSpace: Boolean
+        get() = p.getBoolean("s_isl_reveal_space", true)
+        set(v) = put("s_isl_reveal_space", v)
     var islandFrameCheck: Boolean
         get() = p.getBoolean("s_isl_frame_check", false)
         set(v) = put("s_isl_frame_check", v)

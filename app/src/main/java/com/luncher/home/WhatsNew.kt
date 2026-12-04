@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        252 to listOf(
+            "Fixed two headers on open panels (Calendar, Microphone, Steps): swiping sideways on an open island also faded the small header back in on top of it. Switching now slides the open content inside the same shape",
+            "The open island stays on what you opened or swiped to: a microphone update, a new event or a timer tick no longer swaps the open panel (Settings › Dynamic Island › Keep Open Panel)",
+            "Opening a panel no longer shows a half-cut timer ruler or button: each row appears only once it fits whole inside the growing shape, and can't be pressed before that. Closing fades rows before the shape cuts into them (Settings › Dynamic Island › Reveal Rows As They Fit)"
+        ),
         251 to listOf(
             "Liquid split/merge is one shape: the stretching neck is drawn over the seam with a single outline (no double rim where island and bubble meet)",
             "Opening an activity no longer shows an empty panel: the artwork/title is there from the start and the rest follows within ~0.2 s (it used to take up to ~0.8 s)",

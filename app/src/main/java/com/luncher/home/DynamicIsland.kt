@@ -310,7 +310,12 @@ class DynamicIsland(
         set(v) { field = v; index = 0; refresh() }
     /** Short pop-ups currently on screen: they take the main capsule until they end. */
     private val transientIds = HashSet<String>()
-    private val expandedView = LinearLayout(act).apply {
+    private val expandedView = object : LinearLayout(act) {
+        // A row that is not fully revealed yet (still growing into view) can't be pressed: the
+        // touch goes to the island itself instead of a half-visible button.
+        override fun onInterceptTouchEvent(e: MotionEvent): Boolean =
+            e.actionMasked == MotionEvent.ACTION_DOWN && rowHidden(e.y)
+    }.apply {
         orientation = LinearLayout.VERTICAL
         setPadding(dp(20), dp(18), dp(20), dp(16))
         visibility = View.GONE
@@ -1268,7 +1273,7 @@ class DynamicIsland(
         val old = activities[a.id]
         if (old != null && sameShape(old, a) && pill.visibility == View.VISIBLE && enabled) {
             activities[a.id] = a
-            if (current() === a) {
+            if ((if (expanded) openNow() else current()) === a) {
                 if (!expanded) {
                     bind(a)
                     val w = compactWidth(a)
@@ -1340,8 +1345,10 @@ class DynamicIsland(
             // Only one activity: swiping tucks it away until something new happens.
             list.firstOrNull()?.let { hidden += it.id }
         } else {
-            val at = list.indexOfFirst { it.id == current()?.id }.coerceAtLeast(0)
+            val from = if (expanded) openNow() else current()
+            val at = list.indexOfFirst { it.id == from?.id }.coerceAtLeast(0)
             index = (at + dir + list.size) % list.size
+            if (expanded) setOpen(list[index].id, "user swiped")
             // What you swipe to stays: it's remembered by name, not by position in the list.
             if (keepSwipe) pinId(list[index].id)
         }
@@ -1350,7 +1357,18 @@ class DynamicIsland(
         // Switch activities with a short slide + crossfade inside the same shape (~200 ms). The old
         // 55° card flip turned the content edge-on, so it looked dimmed or gone for a moment.
         measure("Switch", 300)
-        if (Motion.scale > 0f) {
+        if (expanded) {
+            // Open panel: the new activity's content slides/crossfades inside the same contour. The
+            // small (compact) header stays hidden — animating it here is what left two headers
+            // stacked on the open Calendar / Microphone / Steps panels.
+            compact.animate().cancel(); compact.alpha = 0f
+            if (Motion.scale > 0f) {
+                expandedView.animate().cancel()
+                expandedView.translationX = dir * dp(18).toFloat(); expandedView.alpha = 0.2f
+                expandedView.animate().translationX(0f).alpha(1f).setStartDelay(0).setDuration(ms(210))
+                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+            }
+        } else if (Motion.scale > 0f) {
             compact.animate().cancel()
             compact.rotationY = 0f
             compact.translationX = dir * dp(14).toFloat(); compact.alpha = 0.35f
@@ -1367,6 +1385,54 @@ class DynamicIsland(
             spring.stiffness = (stiff / (Motion.scale * Motion.scale)).coerceIn(30f, 5000f)
             spring.dampingRatio = damp
             start()
+        }
+    }
+
+    // ---------------------------------------------------------------- Space-tied reveal (C02)
+    /** Space-tied reveal on/off (Settings › Dynamic Island › Reveal Rows As They Fit). */
+    var revealBySpace = true
+    /** The open panel's rows with their bottom edge in the panel's coordinates (row 0 = header). */
+    private fun forEachRow(fn: (View, Int, Int) -> Unit) {
+        val n = expandedView.childCount
+        val only = if (n == 1) expandedView.getChildAt(0) else null
+        if (only is LinearLayout && only.orientation == LinearLayout.VERTICAL && only.childCount > 1) {
+            for (i in 0 until only.childCount) { val c = only.getChildAt(i); fn(c, i, only.top + c.bottom) }
+        } else for (i in 0 until n) { val c = expandedView.getChildAt(i); fn(c, i, c.bottom) }
+    }
+    private fun rowHidden(y: Float): Boolean {
+        if (!revealBySpace || visH <= 0 || revealBase.isEmpty()) return false
+        var hidden = false
+        forEachRow { v, i, bottom -> if (i > 0 && y >= bottom - v.height && y <= bottom && v.alpha < 0.99f) hidden = true }
+        return hidden
+    }
+    /** Rows after the header start hidden; each appears only once it fits whole inside the shape. */
+    /** Each managed row's own (design) opacity, so dimmed rows stay dimmed after the reveal. */
+    private val revealBase = java.util.WeakHashMap<View, Float>()
+    private fun prepareReveal(zero: Boolean = true) {
+        revealBase.clear()
+        if (!revealBySpace || Motion.scale <= 0f || calmNow()) return
+        forEachRow { v, i, _ ->
+            if (i == 0) return@forEachRow
+            v.animate().cancel(); v.translationY = 0f; v.rotationX = 0f
+            revealBase[v] = if (v.alpha > 0f) v.alpha else 1f
+            if (zero) v.alpha = 0f
+        }
+    }
+    /**
+     * Called every frame of the size morph: a row's opacity follows how much room there is for
+     * it (0 until its whole height fits, fully visible ~10 dp later). No fixed delays, no
+     * half-cut ruler or button; when closing, rows fade before the shape cuts into them.
+     */
+    private fun reveal() {
+        if (!revealBySpace || expandedView.visibility != View.VISIBLE || quickMode) return
+        if (revealBase.isEmpty()) return
+        if (visH <= 0) { for ((v, a) in revealBase) v.alpha = a; revealBase.clear(); return }
+        if (expandedView.isLayoutRequested || expandedView.height == 0) return
+        val room = visH - expandedView.top - expandedView.translationY
+        val fade = dp(10).toFloat()
+        forEachRow { v, i, bottom ->
+            val base = revealBase[v] ?: return@forEachRow
+            if (i > 0) v.alpha = base * PanelReveal.rowAlpha(room, bottom, fade)
         }
     }
 
@@ -1402,6 +1468,25 @@ class DynamicIsland(
     /** Saves your choice (and tells the other copy of the island). */
     var onPinned: ((String?) -> Unit)? = null
     private fun pinId(id: String?) { pinnedId = id; onPinned?.invoke(id) }
+
+    /**
+     * The activity whose panel is open. While the island is open it stays on what you opened (or
+     * swiped to): a new event, a timer tick or a microphone update no longer swaps the open panel
+     * underneath you. Settings › Dynamic Island › Keep Open Panel.
+     */
+    private var openId: String? = null
+    var keepOpenPanel = true
+    private fun setOpen(id: String?, why: String) {
+        if (openId == id) return
+        openId = id
+        if (IslandFrames.on) android.util.Log.d("Island", "open panel -> $id ($why)")
+    }
+    /** What the open panel shows: the locked activity while it still exists, else the normal choice. */
+    private fun openNow(): IslandActivity? {
+        val normal = current()
+        if (!expanded || quickMode || !keepOpenPanel) return normal
+        return PanelReveal.openPanel(openId, activities.keys, normal?.id)?.let { activities[it] } ?: normal
+    }
 
     private fun current(): IslandActivity? {
         val list = visibleList()
@@ -1495,7 +1580,12 @@ class DynamicIsland(
         showFace(a == null && !expanded && faceOn && !(toolsOn && toolsOpen))
         if (!expanded) animateSize(if (a == null) idleW() else compactWidth(a), if (a == null) idleH() else compactHeight(a),
             if (a == null) idleH() / 2f else dp(18).toFloat())
-        else if (a != null) bindExpanded(a) else collapse()
+        else if (a != null) {
+            val open = openNow() ?: a
+            // Only rebuild the open panel when it is really a different activity or a new layout;
+            // unrelated events (another activity ticking/arriving) leave it alone.
+            if (open.id != boundId || open !== boundAct) bindExpanded(open)
+        } else collapse()
         parkAtCamera(a == null && !expanded && toolsOn && !toolsOpen && !faceOn)
     }
 
@@ -2310,7 +2400,7 @@ class DynamicIsland(
         // Only while it's open: a late lyrics/layout update after closing used to blow the closed
         // island back up to the player's size (a big empty box with just the lyric line in it).
         if (!expanded || quickMode) return
-        val a = current() ?: return
+        val a = openNow() ?: return
         animateSize(expandedW(), measureOpen(), dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
     }
 
@@ -2347,7 +2437,12 @@ class DynamicIsland(
     private var prevArtBg: android.graphics.drawable.Drawable? = null
     /** The blurred art bitmap behind the player now (cached per track, see ArtCache). */
     private var prevArtBmp: Bitmap? = null
+    /** The activity (and exact version) the open panel was last built from. */
+    private var boundId: String? = null
+    private var boundAct: IslandActivity? = null
     private fun bindExpanded(a: IslandActivity) {
+        boundId = a.id; boundAct = a
+        if (expanded && !quickMode) setOpen(a.id, "bind")
         bindExpandedInner(a)
         // Fit the box to what's inside (a panel swapped in used to keep the previous panel's height).
         expandedView.post { relayoutExpanded() }
@@ -2434,6 +2529,7 @@ class DynamicIsland(
         val a = current() ?: return
         if (expanded) return
         expanded = true
+        setOpen(a.id, "user opened")
         measure("Open", 500)
         applyLook()
         SoundFX.play(act, "open")
@@ -2454,9 +2550,10 @@ class DynamicIsland(
         expandedView.animate().alpha(1f).setStartDelay(0).setDuration((200 * Motion.scale).toLong())
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).withLayer()
             .withEndAction { if (gen == transitionGen && expanded) expandedView.alpha = 1f }.start()
+        // Rows are revealed by available space as the shape grows (header visible from frame one).
+        if (revealBySpace) prepareReveal()
         animateSize(expandedW(), measureOpen(), dp(if (a.media != null) 44 else 40).toFloat(), squash = false)
-        // A little 3D tilt as it opens, and the contents tip in one after another.
-        cascade(expandedView)
+        if (!revealBySpace) cascade(expandedView)
         // Tap anywhere else to fold it back.
         val c = View(act).apply { isClickable = true; setOnClickListener { collapse() } }
         if (!overlayMode) {
@@ -2467,7 +2564,7 @@ class DynamicIsland(
 
     /** iPhone 17 Pro Max proportions: a little inset from both edges, never wider than ~372dp. */
     private fun expandedW() = minOf(screenW() - dp(if (overlayMode) 76 else 28), dp(372)).let { full ->
-        val want = current()?.expandWDp ?: 0
+        val want = openNow()?.expandWDp ?: 0
         if (expanded && want > 0) minOf(full, dp(want)) else full
     }.also { w ->
         // The contents are laid out once at the final width and revealed as the island grows, so
@@ -2480,6 +2577,7 @@ class DynamicIsland(
     fun collapse(animate: Boolean = true) {
         if (!expanded) { endPeek(); return }
         expanded = false
+        setOpen(null, "closed"); boundId = null; boundAct = null
         if (animate) measure("Close", 450)
         if (animate) sideHoldUntil = android.os.SystemClock.uptimeMillis() + (420 * Motion.scale).toLong()
         // One-off side panels (Date, Tasks…) go away with the open island.
@@ -2490,6 +2588,7 @@ class DynamicIsland(
         catcher?.let { root.removeView(it) }
         catcher = null
         val gen = ++transitionGen
+        if (animate) prepareReveal(zero = false)
         expandedView.animate().cancel()
         if (animate && Motion.scale > 0f) {
             // Reverse from the alpha actually on screen; only this close's own end action may hide it.
@@ -2560,7 +2659,7 @@ class DynamicIsland(
         pill.invalidateOutline()
         val done = { if (widthSpring?.isRunning != true && heightSpring?.isRunning != true) finishSize(lastW, lastH) }
         widthSpring = springInt(startW, w) { v -> visW = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate(); if (expanded) borderView.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
-        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate(); if (expanded) borderView.invalidate() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
+        heightSpring = springInt(startH, h) { v -> visH = v; pill.invalidateOutline(); if (airGlass.visibility == View.VISIBLE) airGlass.invalidate(); if (expanded) borderView.invalidate(); reveal() }.apply { addEndListener { _, c, _, _ -> if (!c) done() } }
     }
 
     /** Bumped on every expand/collapse; an end action from an older transition does nothing. */
@@ -2580,6 +2679,7 @@ class DynamicIsland(
     private fun finishSize(w: Int, h: Int) {
         visW = 0; visH = 0
         growTo(w, h)
+        reveal()
         pill.invalidateOutline()
         airGlass.invalidate()
         borderView.invalidate()

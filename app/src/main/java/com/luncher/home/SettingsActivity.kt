@@ -844,6 +844,10 @@ class SettingsActivity : Activity() {
             "and it stays on that one. Pop-ups still show for a moment, then it goes back to your pick", s.islandKeepSwipe) { s.islandKeepSwipe = it }
         toggle(isl, "Swipe Up to Close", "Push the open island upward: it follows your finger and closes when you let go. " +
             "A short or downward pull springs it back open", s.islandSwipeCollapse) { s.islandSwipeCollapse = it }
+        toggle(isl, "Keep Open Panel", "The open island stays on the activity you opened or swiped to. New events, " +
+            "timer ticks and microphone updates no longer swap it underneath you", s.islandKeepOpen) { s.islandKeepOpen = it }
+        toggle(isl, "Reveal Rows As They Fit", "While the island opens, each row (ruler, buttons, lyrics) appears only once it " +
+            "fits whole inside the shape, and can't be pressed before that. Off = the older timed fade-in", s.islandRevealSpace) { s.islandRevealSpace = it }
         toggle(isl, "Smoothness Check", "Measures how smoothly the island animates on this phone: open, close, split, " +
             "merge, switch and swipe. Results stay on the phone (below); nothing is sent anywhere", s.islandFrameCheck) {
             s.islandFrameCheck = it; IslandFrames.on = it; if (!it) IslandFrames.reset() }

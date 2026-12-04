@@ -1591,6 +1591,8 @@ class MainActivity : Activity() {
         ov.onPeekIndex = island.onPeekIndex
         ov.keepSwipe = island.keepSwipe
         ov.swipeCollapse = island.swipeCollapse
+        ov.keepOpenPanel = island.keepOpenPanel
+        ov.revealBySpace = island.revealBySpace
         ov.pinnedId = island.pinnedId
         ov.onPinned = island.onPinned
         ov.liquidOn = island.liquidOn
@@ -8019,6 +8021,8 @@ class MainActivity : Activity() {
             island.liquidSplit = settings.islandLiquidSplit
             island.swipeCollapse = settings.islandSwipeCollapse
             IslandFrames.on = settings.islandFrameCheck
+            island.keepOpenPanel = settings.islandKeepOpen
+            island.revealBySpace = settings.islandRevealSpace
             // The same functions drive the side bubble and the tap-to-peek on the resting island.
             val modes = if ((settings.ios("split") && settings.islandSideFns) || settings.islandPeek) sideModes() else emptyList()
             island.sideModes = if (settings.ios("split") && settings.islandSideFns) modes else emptyList()
