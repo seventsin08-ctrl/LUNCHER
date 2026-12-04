@@ -1450,6 +1450,7 @@ class MainActivity : Activity() {
         Lyrics.LEAD_MS = settings.lyricsLead.toLong()
         // Theme: colours follow the wallpaper (or system / your pick) unless set to Mono.
         ThemeEngine.resolve(this, settings)
+        if (::standBy.isInitialized) standBy.retheme()
         if (ThemeEngine.colorful) {
             Glass.tint = ThemeEngine.accent
             Glass.tintPanels = settings.themeSurfaces || settings.tintPanels
@@ -7846,6 +7847,7 @@ class MainActivity : Activity() {
             chargingRing.level = batteryLevel; chargingRing.show()
         }
         if (!batteryCharging && ::standBy.isInitialized && standBy.isShowing) standBy.hide()
+        else if (::standBy.isInitialized) standBy.refreshBattery()
         if (::island.isInitialized && wasCharging == false && batteryCharging) {
             if (settings.gilbertEmotions) island.faceReact("excited", 3000)
             if (settings.islandFace) { SoundFX.play(this, "happy"); island.say(listOf("Charging! ⚡ Thank you~", "Yay, power! 🔋", "Mmm, electricity 😋").random()) }
@@ -7912,7 +7914,7 @@ class MainActivity : Activity() {
             // The sidebar, island and other floating parts step aside while the clock shows.
             onBlur = { on -> landscapeChrome(!on) }
         }
-        standBy = StandBy(this, root, stage).apply { battery = { batteryLevel }; photo = { photoCache.values.firstOrNull() }; onUserClose = { tilt.dismissed = true } }
+        standBy = StandBy(this, root, stage).apply { battery = { batteryLevel }; charging = { batteryCharging }; photo = { photoCache.values.firstOrNull() }; onUserClose = { tilt.dismissed = true } }
         lockCover = LockCover(this, root, stage).apply {
             onBlur = blur
             info = { listOfNotNull("⚡ $batteryLevel%", InfoData.weather?.let { "${it.temp}°" }).joinToString("  ·  ") }

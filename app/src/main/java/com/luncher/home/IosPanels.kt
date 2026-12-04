@@ -369,42 +369,460 @@ class StandBy(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLayer(act
     /** +90 = phone turned left (top to the left), -90 = turned right. */
     var turn = 90f
     var battery: (() -> Int)? = null
+    var charging: (() -> Boolean)? = null
     var photo: (() -> Bitmap?)? = null
     /** Tapped away by you (so it doesn't come straight back while the phone is still sideways). */
     var onUserClose: (() -> Unit)? = null
 
+    private val prefs get() = act.getSharedPreferences("luncher", Context.MODE_PRIVATE)
+    private fun opt(k: String, def: Boolean) = prefs.getBoolean("sb_$k", def)
+    private fun ms(v: Int) = (v * Motion.scale).toLong()
+
+    private var box: FrameLayout? = null
+    private var host: FrameLayout? = null
+    private var dots: LinearLayout? = null
+    private var bg: GradientDrawable? = null
+    private var bgAnim: ValueAnimator? = null
+    private var curTop = Color.BLACK
+    private var curBottom = Color.BLACK
+    private var base: Int? = null
+    private var pal = StandbyPalette.from(null, Color.WHITE)
+    private var page = 0
+    private var ring: StandbyRing? = null
+    private var ringLabel: TextView? = null
+    private var editor: View? = null
+
+    /** Pages you swipe between. Photo only when it's turned on and there is a photo. */
+    private fun pages(): List<String> = buildList {
+        add("ambient"); add("focus"); add("night")
+        if (opt("photo", true) && photo?.invoke() != null) add("photo")
+    }
+    private fun pageName(p: String) = when (p) { "focus" -> "Focus"; "night" -> "Night"; "photo" -> "Photo"; else -> "Clock" }
+
+    /** The wallpaper's main colour (what the launcher's theme is built from). */
+    private fun wallBase(): Int? = if (Build.VERSION.SDK_INT < 27) null else runCatching {
+        android.app.WallpaperManager.getInstance(act).getWallpaperColors(android.app.WallpaperManager.FLAG_SYSTEM)?.primaryColor?.toArgb()
+    }.getOrNull()
+
+    private fun palFor(p: String) = StandbyPalette.from(base, ThemeEngine.accent, night = p == "night", nightRed = opt("night_red", false))
+
     override fun build(l: FrameLayout) {
-        l.setBackgroundColor(Color.BLACK)
+        base = wallBase()
+        val ps = pages()
+        page = prefs.getInt("standby_page", 0).coerceIn(0, ps.size - 1)
+        pal = palFor(ps[page])
+        curTop = pal.bgTop; curBottom = pal.bgBottom
+        bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(curTop, curBottom))
+        l.background = bg
         // The real window size (the display size can leave out the navigation bar).
         val sw = root.width.takeIf { it > 0 } ?: act.resources.displayMetrics.widthPixels
         val sh = root.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels
         // The launcher stays portrait; StandBy draws its own landscape page rotated to match the phone.
-        val land = LinearLayout(act).apply {
-            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(act.dpx(28), act.dpx(16), act.dpx(28), act.dpx(16))
-            rotation = turn
-        }
-        val left = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER }
-        left.addView(TextClock(act).apply {
-            format12Hour = "h:mm"; format24Hour = "H:mm"; textSize = 96f; setTextColor(0xFFFF9F0A.toInt())
-            typeface = Typeface.create("sans-serif", Typeface.BOLD); includeFontPadding = false
-        })
-        left.addView(TextClock(act).apply {
-            format12Hour = "EEEE, MMMM d"; format24Hour = "EEEE, d MMMM"; textSize = 18f; setTextColor(0xCCFF9F0A.toInt())
-        })
-        land.addView(left, LinearLayout.LayoutParams(0, MATCH_PARENT, 1.3f))
-        val right = FrameLayout(act).apply { background = GradientDrawable().apply { cornerRadius = act.dpx(28).toFloat(); setColor(0xFF1C1C1E.toInt()) }; clipToOutline = true
-            outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, act.dpx(28).toFloat()) } }
-        val pic = photo?.invoke()
-        if (pic != null) right.addView(ImageView(act).apply { setImageBitmap(pic); scaleType = ImageView.ScaleType.CENTER_CROP }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
-        val lvl = battery?.invoke() ?: 0
-        right.addView(label(act, "⚡ $lvl%", 22f, 0xFF30D158.toInt(), true).apply {
-            setPadding(act.dpx(16), act.dpx(10), act.dpx(16), act.dpx(10)); background = Glass.pill(0x99000000.toInt(), act.dpx(18).toFloat())
-        }, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.START).apply { setMargins(act.dpx(14), 0, 0, act.dpx(14)) })
-        land.addView(right, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f).apply { marginStart = act.dpx(20) })
+        val b = SwipeBox(act) { dir -> if (editor == null) go(page + dir) }.apply { rotation = turn }
+        val h = FrameLayout(act)
+        b.addView(h, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        val d = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO }
+        b.addView(d, FrameLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply { bottomMargin = act.dpx(10) })
+        box = b; host = h; dots = d
+        // Only real controls react to a tap; tapping anywhere else puts StandBy away (as before).
+        b.isClickable = true
+        b.setOnClickListener { if (editor != null) closeEditor() else { onUserClose?.invoke(); hide() } }
+        b.setOnLongClickListener { if (editor == null) openEditor(); true }
+        b.contentDescription = "StandBy. Swipe sideways for other pages, touch and hold for options, tap to close."
+        h.addView(buildPage(ps[page]), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        renderDots()
         // A sh×sw box rotated 90° fills the portrait window exactly.
-        l.addView(land, FrameLayout.LayoutParams(sh, sw, Gravity.CENTER))
-        l.setOnClickListener { onUserClose?.invoke(); hide() }
+        l.addView(b, FrameLayout.LayoutParams(sh, sw, Gravity.CENTER))
+    }
+
+    // ------------------------------------------------------------------ motion
+
+    /** The landscape "down" direction in portrait screen pixels (the page is rotated by [turn]). */
+    private fun downOffset(px: Float): Pair<Float, Float> {
+        val a = Math.toRadians(turn.toDouble())
+        return (-kotlin.math.sin(a) * px).toFloat() to (kotlin.math.cos(a) * px).toFloat()
+    }
+
+    override fun enter(l: FrameLayout) {
+        val b = box ?: return super.enter(l)
+        if (Motion.scale <= 0f) return
+        val (dx, dy) = downOffset(act.dpx(10).toFloat())
+        l.alpha = 0f
+        b.scaleX = 0.98f; b.scaleY = 0.98f; b.translationX = dx; b.translationY = dy
+        l.animate().alpha(1f).setDuration(ms(300)).setInterpolator(EASE_IOS).start()
+        b.animate().scaleX(1f).scaleY(1f).translationX(0f).translationY(0f).setDuration(ms(360)).setInterpolator(EASE_IOS).start()
+    }
+
+    override fun exit(l: FrameLayout, done: () -> Unit) {
+        box?.animate()?.scaleX(0.98f)?.scaleY(0.98f)?.setDuration(ms(240))?.setInterpolator(EASE_IOS)?.start()
+        l.animate().alpha(0f).setDuration(ms(240)).setInterpolator(EASE_IOS).withEndAction(done).start()
+    }
+
+    override fun onHidden() {
+        bgAnim?.cancel(); bgAnim = null
+        box = null; host = null; dots = null; ring = null; ringLabel = null; editor = null; bg = null
+    }
+
+    private fun fadeBgTo(top: Int, bottom: Int) {
+        val g = bg ?: return
+        bgAnim?.cancel()
+        val fromTop = curTop; val fromBottom = curBottom
+        curTop = top; curBottom = bottom
+        if (Motion.scale <= 0f) { g.colors = intArrayOf(top, bottom); return }
+        val ev = android.animation.ArgbEvaluator()
+        bgAnim = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = ms(300); interpolator = EASE_IOS
+            addUpdateListener {
+                val t = it.animatedFraction
+                g.colors = intArrayOf(ev.evaluate(t, fromTop, top) as Int, ev.evaluate(t, fromBottom, bottom) as Int)
+            }
+            start()
+        }
+    }
+
+    // ------------------------------------------------------------------ pages
+
+    /** Moves to page [n] (sideways slide), or rebuilds the current page in place with a crossfade ([force]). */
+    private fun go(n: Int, force: Boolean = false) {
+        val h = host ?: return
+        val ps = pages()
+        val to = n.coerceIn(0, ps.size - 1)
+        if (to == page && !force) return
+        val dir = Integer.signum(to - page)
+        page = to
+        prefs.edit().putInt("standby_page", to).apply()
+        val old = h.getChildAt(0)
+        val nv = buildPage(ps[to])
+        fadeBgTo(pal.bgTop, pal.bgBottom)
+        h.addView(nv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        renderDots()
+        if (dir != 0) box?.announceForAccessibility("${pageName(ps[to])}, page ${to + 1} of ${ps.size}")
+        if (old == null) return
+        if (Motion.scale <= 0f) { h.removeView(old); return }
+        val dist = act.dpx(36).toFloat() * dir
+        nv.alpha = 0f; nv.translationX = dist
+        nv.animate().alpha(1f).translationX(0f).setDuration(ms(280)).setInterpolator(EASE_IOS).start()
+        old.animate().alpha(0f).translationX(-dist).setDuration(ms(220)).setInterpolator(EASE_IOS)
+            .withEndAction { h.removeView(old) }.start()
+    }
+
+    private fun renderDots() {
+        val d = dots ?: return
+        d.removeAllViews()
+        val ps = pages()
+        if (ps.size < 2) return
+        for (i in ps.indices) d.addView(View(act).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (i == page) pal.text else pal.muted) }
+            alpha = if (i == page) 0.9f else 0.35f
+        }, LinearLayout.LayoutParams(act.dpx(6), act.dpx(6)).apply { marginStart = act.dpx(4); marginEnd = act.dpx(4) })
+    }
+
+    private fun card(): GradientDrawable = GradientDrawable().apply {
+        cornerRadius = act.dpx(24).toFloat(); setColor(pal.card); setStroke(act.dpx(1), pal.cardStroke)
+    }
+
+    private fun narrow(): Boolean {
+        val d = act.resources.displayMetrics.density
+        val longSide = (root.height.takeIf { it > 0 } ?: act.resources.displayMetrics.heightPixels) / d
+        return longSide < 560f
+    }
+
+    private fun buildPage(p: String): View {
+        pal = palFor(p)
+        ring = null; ringLabel = null
+        val narrow = narrow()
+        val row = LinearLayout(act).apply {
+            orientation = if (narrow) LinearLayout.VERTICAL else LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(act.dpx(32), act.dpx(18), act.dpx(32), act.dpx(30))
+        }
+        if (p == "night") {
+            // Night: just a dim clock. Red only if you chose it in the options.
+            row.gravity = Gravity.CENTER
+            row.addView(clock(true), LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+            return row
+        }
+        val side = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_VERTICAL }
+        when (p) {
+            "focus" -> side.addView(focusCard(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            "photo" -> side.addView(photoCard(), LinearLayout.LayoutParams(MATCH_PARENT, if (narrow) act.dpx(140) else MATCH_PARENT))
+            else -> {
+                side.addView(batteryCard(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+                if (opt("event", true) && !narrow)
+                    side.addView(eventCard(), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(12) })
+            }
+        }
+        if (narrow) {
+            row.addView(clock(false), LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+            row.addView(side, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(10) })
+        } else {
+            // Clock first: it takes most of the width.
+            row.addView(clock(false), LinearLayout.LayoutParams(0, MATCH_PARENT, 0.58f))
+            row.addView(side, LinearLayout.LayoutParams(0, MATCH_PARENT, 0.42f).apply { marginStart = act.dpx(24) })
+        }
+        return row
+    }
+
+    private fun clock(night: Boolean): View {
+        val secs = opt("seconds", false)
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = if (night) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START }
+        val t = TextClock(act).apply {
+            // Follows the phone's 12/24-hour setting.
+            format12Hour = if (secs) "h:mm:ss" else "h:mm"; format24Hour = if (secs) "H:mm:ss" else "H:mm"
+            setTextColor(pal.text); typeface = Typeface.create("sans-serif", Typeface.BOLD)
+            fontFeatureSettings = "tnum"; includeFontPadding = false; maxLines = 1
+            gravity = if (night) Gravity.CENTER else Gravity.CENTER_VERTICAL or Gravity.START
+            setAutoSizeTextTypeUniformWithConfiguration(36, if (night) 150 else 170, 2, android.util.TypedValue.COMPLEX_UNIT_SP)
+            if (night) alpha = 0.85f
+        }
+        col.addView(t, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        col.addView(TextClock(act).apply {
+            format12Hour = "EEEE, MMMM d"; format24Hour = "EEEE, d MMMM"; textSize = 18f; setTextColor(pal.muted)
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            gravity = if (night) Gravity.CENTER else Gravity.START
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        return col
+    }
+
+    private fun batteryCard(): View {
+        val c = LinearLayout(act).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; background = card()
+            setPadding(act.dpx(16), act.dpx(14), act.dpx(16), act.dpx(14))
+        }
+        val r = StandbyRing(act).apply { track = pal.track; fill = pal.accent; ink = pal.text; set(battery?.invoke() ?: 0, false) }
+        ring = r
+        c.addView(r, LinearLayout.LayoutParams(act.dpx(56), act.dpx(56)))
+        val lab = label(act, "", 17f, pal.text, true)
+        ringLabel = lab
+        c.addView(lab, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = act.dpx(14) })
+        updateBatteryText()
+        return c
+    }
+
+    private fun updateBatteryText() {
+        val lvl = battery?.invoke() ?: 0
+        val on = charging?.invoke() ?: true
+        ringLabel?.text = when { lvl >= 100 -> "Fully charged"; on -> "Charging"; else -> "Not charging" }
+        ring?.contentDescription = "Battery $lvl percent"
+    }
+
+    /** Call when the battery level or charging state changes (animates only on a real change). */
+    fun refreshBattery() {
+        if (!isShowing) return
+        ring?.set(battery?.invoke() ?: 0, true)
+        updateBatteryText()
+    }
+
+    /** Call after the launcher's theme or wallpaper colours change: StandBy recolours in place. */
+    fun retheme() {
+        if (!isShowing) return
+        base = wallBase()
+        // Only when the colours really changed, and never under the open options card.
+        if (palFor(pages().getOrElse(page) { "ambient" }) == pal || editor != null) return
+        go(page, force = true)
+    }
+
+    private fun eventCard(): View {
+        val c = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; background = card()
+            setPadding(act.dpx(16), act.dpx(14), act.dpx(16), act.dpx(14))
+        }
+        c.addView(label(act, "NEXT UP", 12f, pal.muted, true).apply { letterSpacing = 0.08f })
+        val title = label(act, " ", 17f, pal.text, true).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END }
+        val meta = label(act, " ", 14f, pal.muted).apply { maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END; fontFeatureSettings = "tnum" }
+        c.addView(title, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(4) })
+        c.addView(meta)
+        // Read off the main thread; shows only what the calendar really has.
+        val ctx = act.applicationContext
+        Thread {
+            val allowed = GilbertPlanner.calendarAllowed(ctx)
+            val now = System.currentTimeMillis()
+            val e = if (allowed) GilbertPlanner.events(ctx, "today").firstOrNull { it.end > now } else null
+            act.runOnUiThread {
+                if (!c.isAttachedToWindow && c.parent == null) return@runOnUiThread
+                when {
+                    !allowed -> { title.text = "Calendar not connected"; meta.text = "Allow calendar access to see your next event here." }
+                    e == null -> { title.text = "Nothing else today"; meta.text = "Your calendar is clear." }
+                    else -> {
+                        title.text = e.title
+                        val time = if (e.allDay) "All day" else android.text.format.DateFormat.getTimeFormat(ctx).format(java.util.Date(e.start))
+                        meta.text = if (e.where.isBlank()) time else "$time · ${e.where}"
+                    }
+                }
+                c.contentDescription = "Next up: ${title.text}, ${meta.text}"
+            }
+        }.start()
+        return c
+    }
+
+    private fun focusCard(): View {
+        val c = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; background = card()
+            setPadding(act.dpx(18), act.dpx(16), act.dpx(18), act.dpx(16))
+        }
+        c.addView(label(act, "Focus session", 19f, pal.text, true))
+        val status = label(act, "", 15f, pal.muted).apply { fontFeatureSettings = "tnum" }
+        c.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(2) })
+        val onBtn = StandbyPalette.readable(if (StandbyPalette.lum(pal.accent) > 0.5) Color.BLACK else Color.WHITE, pal.accent)
+        val btn = label(act, "", 16f, onBtn, true).apply {
+            gravity = Gravity.CENTER; isClickable = true; isFocusable = true
+            background = GradientDrawable().apply { cornerRadius = act.dpx(22).toFloat(); setColor(pal.accent) }
+            setPadding(act.dpx(18), 0, act.dpx(18), 0)
+        }
+        c.addView(btn, LinearLayout.LayoutParams(MATCH_PARENT, act.dpx(46)).apply { topMargin = act.dpx(14) })
+        var shownLeft = ""
+        val render: () -> Unit = {
+            val run = TimerState.running
+            val left = if (run) "${TimerState.format(TimerState.remaining)} left" else "25 minutes"
+            if (left != shownLeft) { shownLeft = left; status.text = left }
+            val want = if (run) "Stop Timer" else "Start Timer"
+            if (btn.text != want) { btn.text = want; btn.contentDescription = if (run) "Stop the focus timer" else "Start a 25 minute focus timer" }
+        }
+        btn.setOnClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+            if (TimerState.running) TimerState.cancel(act) else TimerState.start(act, 25, "Focus")
+            render()
+        }
+        btn.setOnTouchListener { v, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> Motion.scaleTo(v, 0.96f, Motion.SNAPPY)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> Motion.scaleTo(v, 1f, Motion.BOUNCY)
+            }
+            false
+        }
+        // The countdown ticks only while this page is on screen.
+        c.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { TimerState.add(render); render() }
+            override fun onViewDetachedFromWindow(v: View) { TimerState.remove(render) }
+        })
+        render()
+        return c
+    }
+
+    private fun photoCard(): View {
+        val r = act.dpx(24).toFloat()
+        val f = FrameLayout(act).apply {
+            background = card(); clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() { override fun getOutline(v: View, o: android.graphics.Outline) = o.setRoundRect(0, 0, v.width, v.height, r) }
+        }
+        photo?.invoke()?.let { f.addView(ImageView(act).apply { setImageBitmap(it); scaleType = ImageView.ScaleType.CENTER_CROP; contentDescription = "Photo" }, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+        return f
+    }
+
+    // ------------------------------------------------------------------ options (touch and hold)
+
+    private fun openEditor() {
+        val b = box ?: return
+        b.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+        val scrim = FrameLayout(act).apply { setBackgroundColor(0x99000000.toInt()); isClickable = true; setOnClickListener { closeEditor() } }
+        val col = LinearLayout(act).apply {
+            orientation = LinearLayout.VERTICAL; background = card(); isClickable = true
+            setPadding(act.dpx(20), act.dpx(16), act.dpx(20), act.dpx(14))
+        }
+        col.addView(label(act, "StandBy Options", 19f, pal.text, true), LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = act.dpx(6) })
+        val states = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf()), intArrayOf(pal.accent, pal.muted))
+        fun row(text: String, key: String, def: Boolean) {
+            col.addView(android.widget.Switch(act).apply {
+                this.text = text; textSize = 16f; setTextColor(pal.text); isChecked = opt(key, def)
+                thumbTintList = states; trackTintList = states
+                minHeight = act.dpx(48)
+                setOnCheckedChangeListener { _, v -> prefs.edit().putBoolean("sb_$key", v).apply(); go(page, force = true) }
+            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+        }
+        row("Show seconds", "seconds", false)
+        row("Next calendar event", "event", true)
+        row("Photo page", "photo", true)
+        row("Red clock on Night page", "night_red", false)
+        col.addView(label(act, "Done", 16f, pal.accent, true).apply {
+            gravity = Gravity.CENTER; isClickable = true; isFocusable = true; minHeight = act.dpx(44)
+            contentDescription = "Close StandBy options"
+            setOnClickListener { closeEditor() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(4) })
+        val scroll = ScrollView(act).apply { isVerticalScrollBarEnabled = false; addView(col) }
+        scrim.addView(scroll, FrameLayout.LayoutParams(act.dpx(340), WRAP_CONTENT, Gravity.CENTER))
+        b.addView(scrim, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        editor = scrim
+        if (Motion.scale > 0f) { scrim.alpha = 0f; scrim.animate().alpha(1f).setDuration(ms(200)).setInterpolator(EASE_IOS).start() }
+        scrim.announceForAccessibility("StandBy options")
+    }
+
+    private fun closeEditor() {
+        val e = editor ?: return
+        editor = null
+        renderDots()
+        if (Motion.scale <= 0f) { box?.removeView(e); return }
+        e.animate().alpha(0f).setDuration(ms(180)).setInterpolator(EASE_IOS).withEndAction { (e.parent as? FrameLayout)?.removeView(e) }.start()
+    }
+
+    /** Lets a sideways swipe turn the page without the tap/hold underneath also firing. */
+    private class SwipeBox(ctx: Context, val onSwipe: (Int) -> Unit) : FrameLayout(ctx) {
+        private val slop = android.view.ViewConfiguration.get(ctx).scaledTouchSlop
+        private var downX = 0f
+        private var downY = 0f
+        private var swiping = false
+        override fun dispatchTouchEvent(e: MotionEvent): Boolean {
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> { downX = e.x; downY = e.y; swiping = false }
+                MotionEvent.ACTION_MOVE -> if (!swiping) {
+                    val dx = e.x - downX; val dy = e.y - downY
+                    if (abs(dx) > slop * 2 && abs(dx) > abs(dy) * 1.5f) {
+                        swiping = true
+                        val c = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                        super.dispatchTouchEvent(c); c.recycle()
+                    }
+                }
+                MotionEvent.ACTION_UP -> if (swiping) {
+                    swiping = false
+                    val dx = e.x - downX
+                    if (abs(dx) > 48 * resources.displayMetrics.density) onSwipe(if (dx < 0) 1 else -1)
+                    return true
+                }
+                MotionEvent.ACTION_CANCEL -> if (swiping) { swiping = false; return true }
+            }
+            if (swiping) return true
+            return super.dispatchTouchEvent(e)
+        }
+    }
+}
+
+/** StandBy's small battery ring: level as an arc with the percentage inside. Animates only on a real change. */
+class StandbyRing(ctx: Context) : View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    var track = 0x33FFFFFF
+    var fill = Color.WHITE
+    var ink = Color.WHITE
+    private var target = -1
+    private var shown = 0f
+    private var anim: ValueAnimator? = null
+    private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE; strokeCap = Paint.Cap.ROUND }
+    private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        textAlign = Paint.Align.CENTER; typeface = Typeface.create("sans-serif-medium", Typeface.BOLD); fontFeatureSettings = "tnum"
+    }
+    private val oval = RectF()
+
+    fun set(level: Int, animate: Boolean) {
+        val l = level.coerceIn(0, 100)
+        if (l == target) return
+        target = l
+        anim?.cancel()
+        if (!animate || Motion.scale <= 0f || !isAttachedToWindow) { shown = l.toFloat(); invalidate(); return }
+        anim = ValueAnimator.ofFloat(shown, l.toFloat()).apply {
+            duration = (160 * Motion.scale).toLong(); interpolator = EASE_IOS
+            addUpdateListener { shown = it.animatedValue as Float; invalidate() }
+            start()
+        }
+    }
+
+    override fun onDetachedFromWindow() { anim?.cancel(); super.onDetachedFromWindow() }
+
+    override fun onDraw(c: Canvas) {
+        val sw = 5f * d
+        stroke.strokeWidth = sw
+        oval.set(sw / 2, sw / 2, width - sw / 2, height - sw / 2)
+        stroke.color = track; c.drawArc(oval, 0f, 360f, false, stroke)
+        stroke.color = fill; c.drawArc(oval, -90f, 3.6f * shown, false, stroke)
+        text.color = ink; text.textSize = 14f * d
+        c.drawText("${target.coerceAtLeast(0)}%", width / 2f, height / 2f - (text.descent() + text.ascent()) / 2, text)
     }
 }
 

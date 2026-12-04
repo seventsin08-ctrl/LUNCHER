@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        243 to listOf(
+            "StandBy redesigned: colours now come from your wallpaper and theme, light or dark, always readable",
+            "Big clock first, with a small battery ring and your next calendar event (or an honest note if there is none)",
+            "Swipe sideways for Clock, Focus (start a 25-minute timer), Night (dim; red only if you choose) and Photo pages",
+            "Touch and hold StandBy for options: seconds, next event, photo page, red night clock",
+            "Smoother StandBy open and close; it respects Reduce Motion"
+        ),
         242 to listOf(
             "Music player stays readable over bright album art: a soft dark layer adapts to each cover",
             "No more background flash in the player when the song updates — it only fades when the art really changes",
