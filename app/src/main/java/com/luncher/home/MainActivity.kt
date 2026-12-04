@@ -1136,9 +1136,12 @@ class MainActivity : Activity() {
                 val left = IosWidgets.loadReminders(ctx).count { !it.second }
                 FrameLayout(ctx).apply {
                     addView(icon(ctx, R.drawable.ic_qa_tasks, blue, h), FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+                    // The bubble is round: a badge in the square's corner got cut off. Sit it on the
+                    // upper-right of the circle, fully inside (centre 0.31h out + 0.17h radius < 0.5h).
                     if (left > 0) addView(label(ctx, if (left > 9) "9+" else "$left", Color.WHITE, h * 0.2f).apply {
                         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(red) }
-                    }, FrameLayout.LayoutParams((h * 0.34f).toInt(), (h * 0.34f).toInt(), Gravity.TOP or Gravity.END))
+                        translationX = h * 0.22f; translationY = -h * 0.22f
+                    }, FrameLayout.LayoutParams((h * 0.34f).toInt(), (h * 0.34f).toInt(), Gravity.CENTER))
                 }
             }, detail = { IosWidgets.loadReminders(this).firstOrNull { !it.second }?.first ?: "Nothing to do" }) { isl ->
                 val next = IosWidgets.loadReminders(this).firstOrNull { !it.second }?.first

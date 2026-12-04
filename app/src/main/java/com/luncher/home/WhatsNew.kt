@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        249 to listOf(
+            "Tasks bubble next to the island: the red count badge is no longer cut off — it sits fully inside the round bubble"
+        ),
         248 to listOf(
             "Air Glass island repaired: while something is live (music, timer…) it's a calm dark capsule — no light streak across the time or lyrics",
             "The song's colour is now only a small hint in the capsule; your theme leads (no more all-pink island)",
