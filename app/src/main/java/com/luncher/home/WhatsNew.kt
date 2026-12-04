@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        236 to listOf(
+            "Fixed: closing the island (tap outside) no longer makes the side bubble flicker in from the right",
+            "The side bubble now waits for the island to finish shrinking, then fades in where it belongs"
+        ),
         235 to listOf(
             "Liquid Rainbow bends now: tilting sends waves in from the edges, the line curves into S-shapes and crests, then settles",
             "The rainbow line is always gently rippling like water — also in the open island",

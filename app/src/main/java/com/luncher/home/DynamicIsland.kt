@@ -560,6 +560,10 @@ class DynamicIsland(
         expand()
     }
 
+    private var sideHiding = false
+    private var sideHoldUntil = 0L
+    private val sideLater = Runnable { updateSplit() }
+
     private fun updateSplit(slide: Int = 0) {
         val list = visibleList()
         val heldShown = !overlayMode && heldRow.visibility == View.VISIBLE
@@ -568,8 +572,26 @@ class DynamicIsland(
             pill.visibility == View.VISIBLE && !heldShown && (list.isNotEmpty() || sideModes.isNotEmpty())
         val b = splitBubble
         if (!show) {
-            if (b.visibility == View.VISIBLE) b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(160).withEndAction { b.visibility = View.GONE }.start()
+            pill.removeCallbacks(sideLater)
+            if (b.visibility == View.VISIBLE && !sideHiding) {
+                sideHiding = true
+                Motion.cancel(b)
+                b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(160)
+                    .withEndAction { if (sideHiding) { b.visibility = View.GONE; sideHiding = false } }.start()
+            }
             return
+        }
+        // Wait until the island has finished shrinking back, so the bubble doesn't pop up over it.
+        val wait = sideHoldUntil - android.os.SystemClock.uptimeMillis()
+        if (wait > 0 && (b.visibility != View.VISIBLE || sideHiding)) {
+            pill.removeCallbacks(sideLater); pill.postDelayed(sideLater, wait)
+            return
+        }
+        if (sideHiding) {
+            // It was on its way out but is wanted again: just come back, no blink.
+            sideHiding = false
+            b.animate().cancel()
+            Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY)
         }
         sideIndex = sideIndex.coerceIn(0, entries.size - 1)
         val e = entries[sideIndex]
@@ -609,10 +631,10 @@ class DynamicIsland(
         lp.topMargin = topMargin + ((((if (targetH > 0) targetH else pill.height) * pill.scaleY) - h) / 2).toInt().coerceAtLeast(0)
         b.layoutParams = lp
         if (b.visibility != View.VISIBLE) {
-            b.visibility = View.VISIBLE; b.alpha = 0f; b.scaleX = 0.3f; b.scaleY = 0.3f; b.translationX = pill.translationX
+            // Appear in place (fade + grow) — no flying in from the middle.
+            b.visibility = View.VISIBLE; b.alpha = 0f; b.scaleX = 0.5f; b.scaleY = 0.5f; b.translationX = x
             Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY)
-        }
-        Motion.spring(b, DynamicAnimation.TRANSLATION_X, x, Motion.FLUID)
+        } else if (abs(b.translationX - x) > 0.5f) Motion.spring(b, DynamicAnimation.TRANSLATION_X, x, Motion.FLUID)
     }
 
     /** Apps Gilbert is holding notifications for: (logo, count, package), shown next to him. */
@@ -2127,6 +2149,7 @@ class DynamicIsland(
     fun collapse(animate: Boolean = true) {
         if (!expanded) { endPeek(); return }
         expanded = false
+        if (animate) sideHoldUntil = android.os.SystemClock.uptimeMillis() + (420 * Motion.scale).toLong()
         // One-off side panels (Date, Tasks…) go away with the open island.
         activities.keys.filter { it.startsWith("side:") }.forEach { activities.remove(it); transientIds.remove(it) }
         applyLook()
