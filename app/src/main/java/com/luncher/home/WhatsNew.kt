@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        237 to listOf(
+            "Fixed: the island no longer flicks to the left when you close it by tapping outside",
+            "The side bubble only appears after the island has finished resizing, and only on the right",
+            "Liquid Rainbow is now thick and slow like syrup: it bends at both corners, leans with side tilts and dishes or domes with forward / back tilts",
+            "Shakes, bumps and walking are ignored — only gentle, real tilting moves the water, and it never jiggles",
+            "No constant motion: the line is still until you tilt"
+        ),
         236 to listOf(
             "Fixed: closing the island (tap outside) no longer makes the side bubble flicker in from the right",
             "The side bubble now waits for the island to finish shrinking, then fades in where it belongs"

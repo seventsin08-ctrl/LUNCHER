@@ -221,47 +221,45 @@ class WaterSurface(private val n: Int = 32) {
     val heights = FloatArray(n)
     private val vel = FloatArray(n)
     private val dev = FloatArray(n)
-    /** The bulk lean of the water (lags behind the phone, overshoots a little). */
+    private val goal = FloatArray(n)
+    /** The lean the water is heading to (for where the rainbow light pools). */
     var lean = 0f
         private set
-    private var leanV = 0f
 
-    /** Advance by [dt] seconds toward [target] tilt (-1..1). Returns true while anything still moves. */
-    fun step(dt: Float, target: Float): Boolean {
+    /**
+     * Advance by [dt] seconds toward a side lean [target] (-1..1) and a forward/back [bow] (-1..1).
+     * Viscous like syrup: no bouncing; the walls tip first and the surface follows in a slow curve.
+     * Returns true while anything still moves.
+     */
+    fun step(dt: Float, target: Float, bow: Float = 0f): Boolean {
+        lean = target
+        // Where the water wants to rest: leaning, clinging up the glass in the corners (more on the
+        // low side), and dished / domed when you tip the phone forward or back.
+        var gm = 0f
+        for (i in 0 until n) {
+            val e = 2f * i / (n - 1f) - 1f
+            val e2 = e * e
+            goal[i] = target * e + target * 0.35f * e2 * e + bow * 0.55f * e2 + 0.12f * e2 * e2
+            gm += goal[i]
+        }
+        gm /= n
+        for (i in 0 until n) goal[i] -= gm
         var left = dt.coerceAtMost(0.05f)
         while (left > 1e-5f) {
             val h = minOf(left, 1f / 240f); left -= h
-            // Heavy, lazy bulk: water takes a moment to follow and swings past a little.
-            // Heavy and loose: it lags, rushes over, climbs nearly twice as far, then sloshes back.
-            // The phone's lean follows the sensor smoothly; the WATER is what lags and bends.
-            val acc = (target - lean) * 28f - leanV * 9f
-            leanV += acc * h
-            lean += leanV * h
-            var mean = 0f
-            // Work on how far each column is from the level (leaning) surface, so a calm tilted
-            // surface is at rest and the walls at both ends reflect the waves.
-            for (i in 0 until n) dev[i] = heights[i] - lean * (2f * i / (n - 1f) - 1f)
+            for (i in 0 until n) dev[i] = heights[i] - goal[i]
             for (i in 0 until n) {
                 val l = dev[if (i == 0) 0 else i - 1]
                 val r = dev[if (i == n - 1) n - 1 else i + 1]
-                val lap = l + r - 2f * dev[i]
-                // Pull to the level surface + wave travelling between neighbours + gentle damping.
-                // The jolt of the phone also throws a ripple across (higher wave modes).
-                val u = 2f * i / (n - 1f) - 1f
-                // Almost no pull straight to the level: the walls tip the water and it flows as waves,
-                // so the line bends into curves (S-shapes, crests) before it finds its level.
-                vel[i] += (-acc * 0.25f * (u * u * u - u * 0.6f) - dev[i] * 0.6f + lap * 500f - vel[i] * 0.85f) * h
+                // Slow waves, heavy damping: bends and flows, never jiggles.
+                vel[i] += (-dev[i] * 0.4f + (l + r - 2f * dev[i]) * 250f - vel[i] * 2.6f) * h
             }
+            var mean = 0f
             for (i in 0 until n) { heights[i] += vel[i] * h; mean += heights[i] }
-            // Water doesn't appear or vanish.
             mean /= n
             for (i in 0 until n) heights[i] -= mean
         }
-        var still = abs(leanV) < 0.003f && abs(target - lean) < 0.003f
-        if (still) for (i in 0 until n) {
-            val goal = lean * (2f * i / (n - 1f) - 1f)
-            if (abs(vel[i]) > 0.01f || abs(heights[i] - goal) > 0.004f) { still = false; break }
-        }
-        return !still
+        for (i in 0 until n) if (abs(vel[i]) > 0.006f || abs(heights[i] - goal[i]) > 0.004f) return true
+        return false
     }
 }

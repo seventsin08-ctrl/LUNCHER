@@ -228,9 +228,14 @@ class SpatialImageView(ctx: Context) : View(ctx) {
  * It only listens while an island asks for it and the screen is on (off = no sensor, no battery).
  */
 object LiquidTilt : SensorEventListener {
-    /** -1 = left edge down, +1 = right edge down. */
+    /** -1 = left edge down, +1 = right edge down. Smoothed and slowed: shakes and jolts are ignored. */
     var x = 0f
         private set
+    /** Forward / back lean from how you usually hold the phone (-1..1), same smoothing. */
+    var y = 0f
+        private set
+    private var lastNs = 0L
+    private var baseY = Float.NaN
     private var manager: SensorManager? = null
     private var registered = false
     private var screenOn = true
@@ -280,8 +285,23 @@ object LiquidTilt : SensorEventListener {
     }
 
     override fun onSensorChanged(e: SensorEvent) {
-        x = (-e.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+        val dt = if (lastNs == 0L) 0.02f else ((e.timestamp - lastNs) / 1e9f).coerceIn(0.001f, 0.2f)
+        lastNs = e.timestamp
+        val rx = (-e.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+        val ry = (e.values[1] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+        if (baseY.isNaN()) baseY = ry
+        baseY += (ry - baseY) * (1f - kotlin.math.exp(-dt / 4f))     // your usual angle becomes "level"
+        x = calm(x, rx, dt)
+        y = calm(y, ((ry - baseY) * 2.5f).coerceIn(-1f, 1f), dt)
         for (l in listeners.toList()) l()
+    }
+
+    /** Viscous follow: a slow low-pass plus a speed limit, so only real, gentle tilting moves the water. */
+    private fun calm(cur: Float, raw: Float, dt: Float): Float {
+        val want = cur + (raw - cur) * (1f - kotlin.math.exp(-dt / 0.35f))
+        val maxStep = 1.2f * dt
+        val next = cur + (want - cur).coerceIn(-maxStep, maxStep)
+        return if (kotlin.math.abs(raw - cur) < 0.015f) cur else next
     }
 
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}

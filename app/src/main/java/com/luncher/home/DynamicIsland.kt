@@ -582,7 +582,8 @@ class DynamicIsland(
             return
         }
         // Wait until the island has finished shrinking back, so the bubble doesn't pop up over it.
-        val wait = sideHoldUntil - android.os.SystemClock.uptimeMillis()
+        val springing = widthSpring?.isRunning == true || heightSpring?.isRunning == true
+        val wait = maxOf(sideHoldUntil - android.os.SystemClock.uptimeMillis(), if (springing) 60L else 0L)
         if (wait > 0 && (b.visibility != View.VISIBLE || sideHiding)) {
             pill.removeCallbacks(sideLater); pill.postDelayed(sideLater, wait)
             return
@@ -626,7 +627,9 @@ class DynamicIsland(
         }
         b.background = if (style == "air") sideGlass.apply { base = airDrawable.base; streak = 0.8f } else sideBlack
         if (lp.width != h || lp.height != h) { lp.width = h; lp.height = h }
-        val x = Ios.splitX(pill.translationX, w, h.toFloat(), dp(6).toFloat(), screenW().toFloat(), dp(6).toFloat())
+        // Always on the right of the island; if there's no room there it simply stays hidden
+        // (it used to jump over to the left for a moment while the island was still wide).
+        val x = (pill.translationX + w / 2f + dp(6) + h / 2f).takeIf { screenW() / 2f + it + h / 2f <= screenW() - dp(6) }
         if (x == null) { b.visibility = View.GONE; return }
         lp.topMargin = topMargin + ((((if (targetH > 0) targetH else pill.height) * pill.scaleY) - h) / 2).toInt().coerceAtLeast(0)
         b.layoutParams = lp
@@ -961,7 +964,7 @@ class DynamicIsland(
             airGlass.animate().alpha(1f).setDuration((220 * Motion.scale).toLong()).start()
             // The rainbow light glides across once whenever the island settles back, then keeps drifting gently.
             if (expanded) stopDrift() else if (!wasAir && !shimmering) shimmer() else startDrift()
-            if (expanded && liquidOn) pill.post { kickLiquid() }
+            if (liquidOn) pill.post { kickLiquid() }
         } else if (airGlass.visibility == View.VISIBLE) {
             stopDrift()
             airGlass.animate().alpha(0f).setDuration((140 * Motion.scale).toLong())
@@ -1332,8 +1335,7 @@ class DynamicIsland(
                 airDrawable.phase = 0.5f + 0.32f * kotlin.math.sin(t)
                 airDrawable.glow = 0.75f + 0.25f * kotlin.math.sin(t * 2f + 1f)
                 // The water surface is always gently moving (never a stiff line).
-                airDrawable.ripple = if (liquidOn) 0.32f else 0f
-                airDrawable.rippleT = t * 3f
+                airDrawable.ripple = 0f
                 airGlass.invalidate()
                 if (lyricGlow) paintLyric()
             }
@@ -1351,11 +1353,14 @@ class DynamicIsland(
         set(v) { field = v; syncLiquid() }
     private val water = WaterSurface()
     private var liqTarget = 0f; private var liqKicked = 0f
+    private var liqBow = 0f; private var liqBowKicked = 0f
     private var liqRunning = false; private var liqLast = 0L; private var liqAttached = false
     private val liqListener: () -> Unit = {
         liqTarget = (LiquidTilt.x * 1.7f).coerceIn(-1f, 1f)
-        // Ignore sensor jitter so a still phone lets the water rest (and the frame loop stop).
-        if (liqRunning || abs(liqTarget - liqKicked) > 0.015f) { liqKicked = liqTarget; kickLiquid() }
+        liqBow = LiquidTilt.y
+        // Ignore tiny changes so a still phone lets the water rest (and the frame loop stop).
+        if (liqRunning || abs(liqTarget - liqKicked) > 0.01f || abs(liqBow - liqBowKicked) > 0.01f) {
+            liqKicked = liqTarget; liqBowKicked = liqBow; kickLiquid() }
     }
     private fun kickLiquid() {
         if (liqRunning) return
@@ -1367,14 +1372,11 @@ class DynamicIsland(
         override fun doFrame(ns: Long) {
             val dt = if (liqLast == 0L) 0.008f else ((ns - liqLast) / 1e9f).coerceIn(0.001f, 0.05f)
             liqLast = ns
-            val moving = water.step(dt, liqTarget)
+            val moving = water.step(dt, liqTarget, liqBow)
             airDrawable.tilt = water.lean
             airDrawable.water = water.heights
-            // Open island: the drift is paused there, so the water keeps its own gentle ripple going.
-            val alive = expanded && liquidOn && style == "air" && airGlass.isShown
-            if (alive) { airDrawable.ripple = 0.32f; airDrawable.rippleT += dt * 3f }
             if (airGlass.isShown) airGlass.invalidate()
-            if ((moving || alive) && airGlass.isAttachedToWindow) android.view.Choreographer.getInstance().postFrameCallback(this)
+            if (moving && airGlass.isAttachedToWindow) android.view.Choreographer.getInstance().postFrameCallback(this)
             else liqRunning = false
         }
     }
@@ -1450,6 +1452,12 @@ class DynamicIsland(
             hotspot.translationX = offsetX + hotDx; hotspot.translationY = -dp(14).toFloat() + hotDy
             if (pill.translationY != 0f && !dragging) pill.animate().translationY(0f).translationX(offsetX)
                 .setDuration((280 * Motion.scale).toLong()).start()
+            return
+        }
+        if (overlayMode) {
+            // Over other apps the window is already placed at the camera; sliding the island inside
+            // the (resizing) window made it flick sideways when it closed.
+            if (pill.translationX != offsetX || pill.translationY != 0f) { pill.animate().cancel(); pill.translationX = offsetX; pill.translationY = 0f }
             return
         }
         val loc = IntArray(2); root.getLocationOnScreen(loc)
@@ -2245,6 +2253,7 @@ class DynamicIsland(
         pill.invalidateOutline()
         airGlass.invalidate()
         borderView.invalidate()
+        if (splitOn && !overlayMode) updateSplit()
     }
 
     /** The small (compact) contents keep the target size, centred, so they never sit in a too-big box. */
