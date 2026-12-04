@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        246 to listOf(
+            "Swipe up to close the open Dynamic Island: it follows your finger and shrinks as you push",
+            "Let go past about a third, or flick up, and it closes; a short or downward pull springs it back open",
+            "Swiping never also opens the app or the volume panel underneath",
+            "New switch: Settings › Dynamic Island › Swipe Up to Close"
+        ),
         245 to listOf(
             "Liquid split: a second activity's bubble now stretches out of the Dynamic Island and pinches off",
             "Liquid merge: when it ends it flows back into the island — and reverses smoothly if it comes back mid-way",

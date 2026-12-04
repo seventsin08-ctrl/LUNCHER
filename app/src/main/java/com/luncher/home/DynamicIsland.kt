@@ -939,6 +939,8 @@ class DynamicIsland(
             override fun onViewDetachedFromWindow(v: View) { syncLiquid(); endPeek(false) }
         })
         pill.setOnTouchListener { _, e ->
+            // Open island: push it up and it follows your finger; let go to close (or it springs back).
+            if (swipeDrag(e, detector)) return@setOnTouchListener true
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 downRawX = e.rawX; downRawY = e.rawY
                 // Three quick taps: hide the island completely (and its touch area) so it's out of the way.
@@ -958,6 +960,68 @@ class DynamicIsland(
                 Motion.scaleTo(pill, sizeScale, Motion.BOUNCY)
             true
         }
+    }
+
+    // ---------------------------------------------------------------- Swipe up to close (follows the finger)
+    /** Settings › Dynamic Island › Swipe Up to Close. */
+    var swipeCollapse = true
+    private var swDown = false
+    private var swActive = false
+    private var swX = 0f
+    private var swY = 0f
+    private var swVel: android.view.VelocityTracker? = null
+    private val swSlop by lazy { android.view.ViewConfiguration.get(act).scaledTouchSlop }
+
+    /** Returns true while it owns the gesture (then the tap / hold / fling detector gets nothing). */
+    private fun swipeDrag(e: MotionEvent, det: GestureDetector): Boolean {
+        if (!swipeCollapse || toolsMode || dragging || windowDragging) { swActive = false; return false }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                swDown = expanded; swActive = false; swX = e.rawX; swY = e.rawY
+                swVel?.recycle(); swVel = if (expanded) android.view.VelocityTracker.obtain() else null
+                swVel?.addMovement(e)
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (!swDown || !expanded) return false
+                swVel?.addMovement(e)
+                val up = swY - e.rawY
+                if (!swActive) {
+                    if (up > swSlop && up > abs(e.rawX - swX) * 1.2f) {
+                        swActive = true
+                        // The hold / tap underneath is cancelled: no accidental open or volume panel.
+                        val c = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
+                        det.onTouchEvent(c); c.recycle()
+                        Motion.cancel(pill)
+                        expandedView.animate().cancel()
+                    } else return false
+                }
+                val (sx, sy, a) = CollapseGesture.look(CollapseGesture.progress(up - swSlop, dp(150).toFloat()))
+                pill.scaleX = sx; pill.scaleY = sy
+                expandedView.alpha = a
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val was = swActive
+                swActive = false; swDown = false
+                if (!was) { swVel?.recycle(); swVel = null; return false }
+                swVel?.addMovement(e)
+                swVel?.computeCurrentVelocity(1000)
+                val vy = swVel?.yVelocity ?: 0f
+                swVel?.recycle(); swVel = null
+                val p = CollapseGesture.progress(swY - e.rawY - swSlop, dp(150).toFloat())
+                val close = e.actionMasked == MotionEvent.ACTION_UP &&
+                    CollapseGesture.closes(p, vy, android.view.ViewConfiguration.get(act).scaledMinimumFlingVelocity * 6f)
+                if (close && expanded) { buzz(); collapse() }   // continues from the pushed shape
+                else {
+                    // Not far enough (or pulled back down): springs back open.
+                    Motion.scaleTo(pill, 1f, Motion.FLUID)
+                    expandedView.animate().alpha(1f).setStartDelay(0).setDuration(ms(160)).start()
+                }
+                return true
+            }
+        }
+        return swActive
     }
 
     /** Called on three quick taps (hide the island out of the way). Null = off. */

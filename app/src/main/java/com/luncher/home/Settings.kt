@@ -802,6 +802,10 @@ class Settings(ctx: Context) {
         get() = p.getInt("s_kb_width", 100)
         set(v) = put("s_kb_width", v)
     /** Swipe the island to another activity and it stays there (no switching back on its own). */
+    /** Push the open island up to close it (it follows your finger). */
+    var islandSwipeCollapse: Boolean
+        get() = p.getBoolean("s_isl_swipe_close", true)
+        set(v) = put("s_isl_swipe_close", v)
     /** Side bubble splits out of / merges back into the island like liquid. */
     var islandLiquidSplit: Boolean
         get() = p.getBoolean("s_isl_liquid_split", true)
