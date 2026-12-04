@@ -30,7 +30,8 @@ object IslandMaterial {
 
     /** The resting lens's lower glass tint and its one curved horizon line, from the theme. */
     fun lensTint(theme: Int): Int =
-        if (theme == 0xFFFFFFFF.toInt()) 0xFF8A8A92.toInt() else StandbyPalette.mix(theme, 0xFF808080.toInt(), 0.25f)
+        // Kept deep (mixed toward the dark neutral) so the lower glass reads as tinted glass, not a brown fill.
+        if (theme == 0xFFFFFFFF.toInt()) 0xFF5E5E66.toInt() else StandbyPalette.mix(theme, NEUTRAL, 0.45f)
 
     fun horizon(theme: Int): Int =
         if (theme == 0xFFFFFFFF.toInt()) 0xFFE8E8EE.toInt() else StandbyPalette.mix(theme, 0xFFFFFFFF.toInt(), 0.45f)

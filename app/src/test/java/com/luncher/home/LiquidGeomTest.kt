@@ -29,3 +29,13 @@ class LiquidGeomTest {
         assertEquals(0.5f, LiquidGeom.ease(0.5f), 1e-6f)
     }
 }
+
+class LiquidJoinTest {
+    @Test fun joinSitsOnTheCircle() {
+        // A point inset·r from the edge: (1-inset)²+h² = 1 on a unit circle.
+        val h = LiquidGeom.joinHalf(1f, 0.3f)
+        org.junit.Assert.assertEquals(1f, 0.7f * 0.7f + h * h, 1e-4f)
+        org.junit.Assert.assertEquals(0f, LiquidGeom.joinHalf(1f, 0f), 1e-6f)
+        org.junit.Assert.assertEquals(1f, LiquidGeom.joinHalf(1f, 1f), 1e-6f)
+    }
+}

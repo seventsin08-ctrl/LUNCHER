@@ -21,6 +21,14 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        251 to listOf(
+            "Liquid split/merge is one shape: the stretching neck is drawn over the seam with a single outline (no double rim where island and bubble meet)",
+            "Opening an activity no longer shows an empty panel: the artwork/title is there from the start and the rest follows within ~0.2 s (it used to take up to ~0.8 s)",
+            "Switching activities slides and crossfades in ~0.2 s inside the same shape (the old card flip made it look dimmed or gone)",
+            "Resting Air lens is smaller (60 × 32 dp) with a deeper, subtler glass tint (no solid brown)",
+            "Stopwatch, timer and other open panels show their live value large, with digits that don't shift",
+            "New: Settings › Dynamic Island › Smoothness Check — measures the island's real frame timing on your phone (Smoothness Results…)"
+        ),
         250 to listOf(
             "Music Pause fixed: a song that was buffering counted as \"not playing\", so Pause sent Play and the music kept going",
             "Play/Pause now goes to that exact song's app, using only the commands it supports; the button shows your tap at once and, if the app doesn't follow within 2 seconds, says so",

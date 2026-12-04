@@ -125,8 +125,8 @@ class IslandProgressView(ctx: android.content.Context) : View(ctx) {
  * - Tap to expand it into a large card with controls.
  * - Swipe down on it to open your assistant; long-press for volume controls.
  */
-const val AIR_W = 58
-const val AIR_H = 42
+const val AIR_W = 60
+const val AIR_H = 32   // spec: 48–64 × 26–34 dp; a small lens, not a big orb
 
 class DynamicIsland(
     private val act: Activity,
@@ -475,7 +475,7 @@ class DynamicIsland(
     /** The bubble stretches out of the island and pinches off (and merges back the same way). */
     var liquidSplit = true
     private val bridge: LiquidBridgeView by lazy {
-        LiquidBridgeView(act).apply { elevation = dp(3).toFloat() }
+        LiquidBridgeView(act).apply { elevation = dp(7).toFloat() }   // above island (6) and bubble (4): covers the seam
             .also { root.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
     }
     /** 0 = against the island's end, 1 = settled at its own spot. */
@@ -489,7 +489,9 @@ class DynamicIsland(
 
     private fun liquidUsable() = liquidSplit && Motion.scale > 0f
     /** Air Glass: the neck is the live capsule's own (opaque) surface, so there's no seam. */
-    private fun bridgeColor() = if (style == "air") airDrawable.base or (0xFF shl 24) else Color.BLACK
+    private fun bridgeColor() = if (style == "air") airDrawable.base or (0xFF shl 24)
+        else (pill.background as? GradientDrawable)?.color?.defaultColor ?: Color.BLACK
+    private fun bridgeRim() = if (style == "air") (airDrawable.horizonColor and 0x00FFFFFF) or (60 shl 24) else 0x26FFFFFF
 
     /** Puts the bubble and the bridge where [splitP] says (one geometry snapshot per frame). */
     private fun applySplitLiq() {
@@ -501,7 +503,7 @@ class DynamicIsland(
         val rw = root.width.takeIf { it > 0 } ?: screenW()
         val r = splitH / 2f
         val cy = (b.layoutParams as FrameLayout.LayoutParams).topMargin + r
-        bridge.set(rw / 2f + pill.translationX + splitW / 2f, r, rw / 2f + b.translationX, r * sc, cy, splitP, bridgeColor())
+        bridge.set(rw / 2f + pill.translationX + splitW / 2f, r, rw / 2f + b.translationX, r * sc, cy, splitP, bridgeColor(), bridgeRim())
     }
 
     /** Runs the split (to 1) or merge (to 0) from wherever it is now, so it can reverse mid-way. */
@@ -509,6 +511,7 @@ class DynamicIsland(
         splitAnim?.cancel()
         val from = splitP
         val dist = abs(target - from)
+        measure(if (target >= 1f) "Split" else "Merge", 400)
         if (dist < 0.001f) { applySplitLiq(); if (target >= 1f) bridge.clear(); onEnd?.invoke(); return }
         var cancelled = false
         splitAnim = android.animation.ValueAnimator.ofFloat(from, target).apply {
@@ -1015,6 +1018,7 @@ class DynamicIsland(
                 if (!swActive) {
                     if (up > swSlop && up > abs(e.rawX - swX) * 1.2f) {
                         swActive = true
+                        measure("Swipe", 1500)
                         // The hold / tap underneath is cancelled: no accidental open or volume panel.
                         val c = MotionEvent.obtain(e).apply { action = MotionEvent.ACTION_CANCEL }
                         det.onTouchEvent(c); c.recycle()
@@ -1272,6 +1276,7 @@ class DynamicIsland(
                     if (abs(w - pill.width) > dp(6) || abs(h - pill.height) > dp(4)) animateSize(w, h, dp(18).toFloat())
                 } else if (a.media == null) {
                     expSubtitle?.text = a.subtitle
+                    a.trailing?.let { t -> expTrailing?.let { if (it.text?.toString() != t) it.text = t } }
                 }
             }
             return
@@ -1342,9 +1347,16 @@ class DynamicIsland(
         }
         buzz()
         refresh()
-        // Flip like a card turning to the next live activity.
-        compact.cameraDistance = 8000f * act.resources.displayMetrics.density
-        spin(compact, DynamicAnimation.ROTATION_Y, 55f * dir, 320f, 0.82f)
+        // Switch activities with a short slide + crossfade inside the same shape (~200 ms). The old
+        // 55° card flip turned the content edge-on, so it looked dimmed or gone for a moment.
+        measure("Switch", 300)
+        if (Motion.scale > 0f) {
+            compact.animate().cancel()
+            compact.rotationY = 0f
+            compact.translationX = dir * dp(14).toFloat(); compact.alpha = 0.35f
+            compact.animate().translationX(0f).alpha(1f).setDuration(ms(200))
+                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+        }
     }
 
     /** Spring a rotation (3D) like the rest of the island's motion. */
@@ -1364,11 +1376,15 @@ class DynamicIsland(
         for (i in 0 until group.childCount) {
             val ch = group.getChildAt(i)
             ch.cameraDistance = 8000f * act.resources.displayMetrics.density
-            // A calm fade and a small drop, no 3D fold (that read as the content being squeezed).
-            ch.alpha = 0f; ch.translationY = -dp(6).toFloat(); ch.rotationX = 0f
+            ch.rotationX = 0f
+            // The header (artwork + title) is there from the first frame and simply grows with the
+            // surface; the rest follows quickly inside the clip. (It used to fade in from nothing over
+            // up to ~0.8 s, so the panel looked empty while it opened.)
+            if (i == 0) { ch.animate().cancel(); ch.alpha = 1f; ch.translationY = 0f; continue }
+            ch.alpha = 0f; ch.translationY = -dp(4).toFloat()
             ch.animate().alpha(1f).translationY(0f)
-                .setStartDelay(((90 + i * 45) * Motion.scale).toLong())
-                .setDuration((400 * Motion.scale).toLong())
+                .setStartDelay(((40 + (i - 1) * 25).coerceAtMost(120) * Motion.scale).toLong())
+                .setDuration((200 * Motion.scale).toLong())
                 .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
         }
     }
@@ -2019,6 +2035,8 @@ class DynamicIsland(
 
     private var ticker: Runnable? = null
     private var expSubtitle: TextView? = null
+    /** The open panel's big live value (stopwatch elapsed, timer left…). */
+    private var expTrailing: TextView? = null
 
     private var expArt: View? = null
     private var beatsUsing = false
@@ -2373,6 +2391,14 @@ class DynamicIsland(
             val b = BarsView(act).apply { color = a.accent }
             head.addView(b, LinearLayout.LayoutParams(dp(30), dp(22)))
         }
+        // The live value (stopwatch time, timer left, %…) is the panel's headline, large and with
+        // tabular digits so it never shifts while it ticks.
+        expTrailing = null
+        if (!a.trailing.isNullOrEmpty()) head.addView(TextView(act).apply {
+            text = a.trailing; setTextColor(a.accent); textSize = 30f; maxLines = 1
+            fontFeatureSettings = "tnum"; includeFontPadding = false
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        }.also { expTrailing = it }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(10) })
         expandedView.addView(head)
         if (a.actions.isNotEmpty()) {
             val row = LinearLayout(act).apply {
@@ -2396,10 +2422,19 @@ class DynamicIsland(
         }
     }
 
+    /** Smoothness Check: record this animation's frames (does nothing while the switch is off). */
+    private fun measure(name: String, ms: Int) {
+        if (!IslandFrames.on) return
+        val hz = runCatching { if (android.os.Build.VERSION.SDK_INT >= 30) act.display?.refreshRate else null }.getOrNull()
+            ?: (act.getSystemService(android.content.Context.WINDOW_SERVICE) as android.view.WindowManager).defaultDisplay.refreshRate
+        IslandFrames.watch(name, (ms * Motion.scale).toLong().coerceAtLeast(100L), hz)
+    }
+
     fun expand() {
         val a = current() ?: return
         if (expanded) return
         expanded = true
+        measure("Open", 500)
         applyLook()
         SoundFX.play(act, "open")
         hideBubble.run()
@@ -2445,6 +2480,7 @@ class DynamicIsland(
     fun collapse(animate: Boolean = true) {
         if (!expanded) { endPeek(); return }
         expanded = false
+        if (animate) measure("Close", 450)
         if (animate) sideHoldUntil = android.os.SystemClock.uptimeMillis() + (420 * Motion.scale).toLong()
         // One-off side panels (Date, Tasks…) go away with the open island.
         activities.keys.filter { it.startsWith("side:") }.forEach { activities.remove(it); transientIds.remove(it) }

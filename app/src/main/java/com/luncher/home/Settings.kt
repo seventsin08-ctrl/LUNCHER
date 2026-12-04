@@ -806,6 +806,10 @@ class Settings(ctx: Context) {
     var islandSwipeCollapse: Boolean
         get() = p.getBoolean("s_isl_swipe_close", true)
         set(v) = put("s_isl_swipe_close", v)
+    /** Measure island animation frame timing on this phone (off by default). */
+    var islandFrameCheck: Boolean
+        get() = p.getBoolean("s_isl_frame_check", false)
+        set(v) = put("s_isl_frame_check", v)
     /** Side bubble splits out of / merges back into the island like liquid. */
     var islandLiquidSplit: Boolean
         get() = p.getBoolean("s_isl_liquid_split", true)

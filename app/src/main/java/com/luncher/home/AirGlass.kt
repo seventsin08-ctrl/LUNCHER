@@ -84,11 +84,11 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
     private fun rebuild(bw: Float, bh: Float) {
         w = bw; h = bh
         rad = minOf(minOf(w, h) / 2f, maxRadius)
-        val orb = w < h * 1.8f
+        val orb = w < h * 2.0f
         // Empty island = orb: the horizon sits a little below the middle, like the reference.
         // With content it drops lower so text stays on the dark glass. As the island opens into a
         // big panel the glass becomes a thin lip along the bottom — blended, so the morph never jumps.
-        val smallH = h * if (orb) 0.56f else if (lyricMode) 0.86f else 0.72f
+        val smallH = h * if (orb) 0.6f else if (lyricMode) 0.86f else 0.72f
         val smallSag = h * if (orb) 0.12f else 0.07f
         val lip = 13f * density
         val t = ((h - 46f * density) / (44f * density)).coerceIn(0f, 1f)
@@ -99,7 +99,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
         // The lower lens: a soft translucent tint from the theme (35–45 %), not a white bloom.
         fun lt(a: Int) = (lensTint and 0x00FFFFFF) or (a shl 24)
         bowlShader = LinearGradient(0f, horizon - sag, 0f, h,
-            intArrayOf(lt(70), lt(105), lt(115), lt(95), lt(70)),
+            intArrayOf(lt(55), lt(85), lt(100), lt(85), lt(60)),
             floatArrayOf(0f, 0.25f, 0.55f, 0.85f, 1f), Shader.TileMode.CLAMP)
         mistShader = LinearGradient(0f, horizon - sag, 0f, horizon + sag + minOf(h * 0.16f, 8f * density),
             (base and 0x00FFFFFF) or (120 shl 24), Color.TRANSPARENT, Shader.TileMode.CLAMP)

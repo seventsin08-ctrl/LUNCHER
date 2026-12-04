@@ -844,6 +844,15 @@ class SettingsActivity : Activity() {
             "and it stays on that one. Pop-ups still show for a moment, then it goes back to your pick", s.islandKeepSwipe) { s.islandKeepSwipe = it }
         toggle(isl, "Swipe Up to Close", "Push the open island upward: it follows your finger and closes when you let go. " +
             "A short or downward pull springs it back open", s.islandSwipeCollapse) { s.islandSwipeCollapse = it }
+        toggle(isl, "Smoothness Check", "Measures how smoothly the island animates on this phone: open, close, split, " +
+            "merge, switch and swipe. Results stay on the phone (below); nothing is sent anywhere", s.islandFrameCheck) {
+            s.islandFrameCheck = it; IslandFrames.on = it; if (!it) IslandFrames.reset() }
+        button(isl, "Smoothness Results…", 0xFF0A84FF.toInt()) {
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle("Island smoothness")
+                .setMessage(if (s.islandFrameCheck) IslandFrames.report() else "Turn on Smoothness Check first, then use the island for a bit.")
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Reset") { _, _ -> IslandFrames.reset() }.show()
+        }
         toggle(isl, "Liquid Split", "When a second activity starts, its bubble stretches out of the island and pinches off; " +
             "when it ends it flows back in. Off: it simply fades in and out", s.islandLiquidSplit) { s.islandLiquidSplit = it }
         toggle(isl, "Liquid Rainbow", "Air Glass style: tilt your phone left or right and the rainbow and glass flow to " +
