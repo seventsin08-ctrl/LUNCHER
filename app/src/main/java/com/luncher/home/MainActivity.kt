@@ -464,7 +464,7 @@ class MainActivity : Activity() {
         island = DynamicIsland(this, root, { openAssistant() }, { showVolumePanel() }, { settings.haptics })
         controlCenter = ControlCenter(this, root,
             music = { currentMusic() },
-            musicPlaying = { mediaController?.playbackState?.state == PlaybackState.STATE_PLAYING },
+            musicPlaying = { MediaPolicy.active(mediaController?.playbackState?.state) },
             playPause = { togglePlay() },
             next = { mediaController?.transportControls?.skipToNext() },
             prev = { mediaController?.transportControls?.skipToPrevious() },
@@ -1989,7 +1989,7 @@ class MainActivity : Activity() {
         val am = getSystemService(android.media.AudioManager::class.java)
         val list = ArrayList<QuickAction>()
         // Music first: opens the player in the island when something is playing, else your music app.
-        list += QuickAction(R.drawable.ic_music, "Music", { mediaController?.playbackState?.state == PlaybackState.STATE_PLAYING }) {
+        list += QuickAction(R.drawable.ic_music, "Music", { MediaPolicy.active(mediaController?.playbackState?.state) }) {
             // Bring back the last song (even paused) and open its player in the island.
             refreshIslandMusic()
             if (!(::island.isInitialized && island.hasMedia() && island.openMedia())) openMusicApp()
@@ -6228,9 +6228,14 @@ class MainActivity : Activity() {
     }
 
     private fun pickSession(list: List<MediaController>?) {
-        val playing = list?.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-        val chosen = playing ?: list?.firstOrNull()
+        // Stay on the session you're controlling while it's still there and nothing else is playing
+        // (a pause or a buffering blip must not hand the buttons to a different app's session).
+        val cur = list?.firstOrNull { it.sessionToken == mediaController?.sessionToken }
+        val playing = list?.firstOrNull { MediaPolicy.active(it.playbackState?.state) }
+        val chosen = if (cur != null && (MediaPolicy.active(cur.playbackState?.state) || playing == null)) cur
+            else playing ?: cur ?: list?.firstOrNull()
         if (chosen?.sessionToken != mediaController?.sessionToken) {
+            mediaPending.clear()
             mediaController?.unregisterCallback(mediaCallback)
             mediaController = chosen
             chosen?.registerCallback(mediaCallback, mainHandler)
@@ -6294,13 +6299,15 @@ class MainActivity : Activity() {
                     packageManager.getApplicationLabel(packageManager.getApplicationInfo(c.packageName, 0))
                 }.getOrNull() ?: ""
                 rememberSong(v.title.text.toString(), v.artist.text.toString(), c.packageName, art)
-                val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
+                // Same answer as the island (incl. a tap still waiting for the app to confirm).
+                val playing = shownPlaying(c)
                 v.play.setImageResource(if (playing) R.drawable.ic_pause else R.drawable.ic_play)
             }
         }
         // Vinyl player: the record spins only while music plays.
         vinylSpin?.let { a ->
-            val playing = mediaController?.playbackState?.state == PlaybackState.STATE_PLAYING
+            // Only what the app has confirmed (never spins on a tap that hasn't taken effect).
+            val playing = MediaPolicy.active(mediaController?.playbackState?.state)
             if (playing) { if (a.isPaused) a.resume() else if (!a.isStarted) a.start() } else if (a.isRunning) a.pause()
         }
     }
@@ -6338,8 +6345,42 @@ class MainActivity : Activity() {
             musicViews?.play?.setImageResource(R.drawable.ic_pause)
             return
         }
-        if (c.playbackState?.state == PlaybackState.STATE_PLAYING) c.transportControls.pause()
-        else c.transportControls.play()
+        toggleOn(c)
+    }
+
+    /** A tap on Play/Pause that the music app hasn't confirmed yet (coalesces rapid taps). */
+    private val mediaPending = MediaPolicy.Pending(2000L)
+    private fun shownPlaying(c: MediaController) =
+        mediaPending.shown(MediaPolicy.active(c.playbackState?.state), SystemClock.uptimeMillis())
+
+    /**
+     * Play/Pause sent once, to this exact session, using only what the app supports. The island and
+     * widget show the wish straight away; if the app doesn't follow within 2 s they show the truth.
+     */
+    private fun toggleOn(c: MediaController) {
+        val st = c.playbackState
+        val want = mediaPending.tap(MediaPolicy.active(st?.state), SystemClock.uptimeMillis())
+        runCatching {
+            when (MediaPolicy.command(want, st?.actions ?: 0L)) {
+                MediaPolicy.Cmd.PAUSE -> c.transportControls.pause()
+                MediaPolicy.Cmd.PLAY -> c.transportControls.play()
+                MediaPolicy.Cmd.STOP -> c.transportControls.stop()
+                MediaPolicy.Cmd.BUTTON -> {
+                    val code = if (want) KeyEvent.KEYCODE_MEDIA_PLAY else KeyEvent.KEYCODE_MEDIA_PAUSE
+                    c.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_DOWN, code))
+                    c.dispatchMediaButtonEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+                }
+            }
+        }
+        updateMusic()
+        mainHandler.postDelayed({
+            if (c.sessionToken == mediaController?.sessionToken &&
+                mediaPending.timedOut(MediaPolicy.active(c.playbackState?.state), SystemClock.uptimeMillis())) {
+                mediaPending.clear()
+                toast(if (want) "The music app didn't start playing" else "The music app didn't pause")
+                updateMusic()
+            }
+        }, 2100L)
     }
 
     private fun musicTapped(from: View) {
@@ -6960,7 +7001,7 @@ class MainActivity : Activity() {
         override fun run() {
             if (!::island.isInitialized) return
             val st = mediaController?.playbackState?.state
-            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) return
+            if (MediaPolicy.active(st)) return
             if (island.isExpanded() || overlayIsland?.isExpanded() == true) { mainHandler.postDelayed(this, 3000); return }
             island.remove("music")
         }
@@ -6971,8 +7012,11 @@ class MainActivity : Activity() {
         val c = mediaController
         val meta = c?.metadata
         val state = c?.playbackState?.state
-        val playing = state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
-        if (c == null || meta == null || !(playing || state == PlaybackState.STATE_PAUSED)) {
+        if (c == null) { mainHandler.removeCallbacks(pausedToGilbert); island.remove("music"); return }
+        val playing = shownPlaying(c)
+        // Skipping, connecting, stopped… keep the activity (and an open player) — only a gone or
+        // failed session removes it. That removal used to close the player mid-tap.
+        if (meta == null || !MediaPolicy.keep(state)) {
             mainHandler.removeCallbacks(pausedToGilbert); island.remove("music"); return
         }
         // Nothing playing (paused): after a while the island goes back to resting.
@@ -7138,9 +7182,10 @@ class MainActivity : Activity() {
                     ps.position + ((SystemClock.elapsedRealtime() - ps.lastPositionUpdateTime) * ps.playbackSpeed).toLong()
                 else ps.position
             },
-            playing = { c.playbackState?.state == PlaybackState.STATE_PLAYING },
+            playing = { shownPlaying(c) },
             outputIconRes = if (headphonesConnected()) R.drawable.ic_headphones else R.drawable.ic_speaker,
-            onPlayPause = { togglePlay() },
+            // This song's own session — never whichever controller happens to be "current".
+            onPlayPause = { toggleOn(c) },
             onPrev = { c.transportControls.skipToPrevious() },
             onNext = { c.transportControls.skipToNext() },
             onSeek = { pos -> c.transportControls.seekTo(pos) },

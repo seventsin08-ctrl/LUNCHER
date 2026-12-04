@@ -1252,7 +1252,10 @@ class DynamicIsland(
 
     /** Same layout as before (only text/time changed)? Then we can update in place. */
     private fun sameShape(o: IslandActivity, a: IslandActivity) =
-        sameIcon(o.icon, a.icon) && o.iconRes == a.iconRes && o.title == a.title && o.showBars == a.showBars &&
+        sameIcon(o.icon, a.icon) && o.iconRes == a.iconRes && o.title == a.title &&
+            // Music play ⇄ pause is an in-place update: it used to rebuild the open player (it
+            // jumped back / went blank right after you tapped Pause).
+            (o.showBars == a.showBars || (o.media != null && a.media != null)) &&
             (o.media == null) == (a.media == null) && o.actions.map { it.first } == a.actions.map { it.first }
 
     private fun putLocal(a: IslandActivity) {
@@ -1938,20 +1941,12 @@ class DynamicIsland(
         expandedView.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
 
-    /** Width the lyric would need on one line. */
-    private fun lyricNeed(a: IslandActivity): Int {
-        val text = label.text?.toString().orEmpty()
-        val dots = if (visibleList().size > 1) dp(10) else 0
-        val bars = if (a.showBars) dp(28) else 0
-        return dp(8) + dp(22) + dp(8) + kotlin.math.ceil(label.paint.measureText(text)).toInt() + bars + dp(12) + dp(10) + dots
-    }
-
-    /** Small island height: taller (two lines) when a lyric is too long for one line, so you can read all of it. */
+    /** Small island height: always one line (36 dp). */
     private fun compactHeight(a: IslandActivity): Int {
-        if (a.media == null || label.text.isNullOrEmpty()) { label.maxLines = 1; return dp(36) }
-        val long = lyricNeed(a) > screenW() - dp(40)
-        label.maxLines = if (long) 2 else 1
-        return if (long) dp(54) else dp(36)
+        // One reserved line, always: a long lyric ends in "…" instead of wrapping and making the
+        // island jump between one and two lines as the lyrics change.
+        label.maxLines = 1
+        return dp(36)
     }
 
     private fun compactWidth(a: IslandActivity): Int {

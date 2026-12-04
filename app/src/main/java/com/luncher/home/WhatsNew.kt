@@ -21,6 +21,14 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        250 to listOf(
+            "Music Pause fixed: a song that was buffering counted as \"not playing\", so Pause sent Play and the music kept going",
+            "Play/Pause now goes to that exact song's app, using only the commands it supports; the button shows your tap at once and, if the app doesn't follow within 2 seconds, says so",
+            "Pausing no longer rebuilds the open player (it used to jump back / go blank); skipping or reconnecting no longer closes it",
+            "The launcher keeps controlling the same music app while it's paused instead of switching to another app's session",
+            "Island, Now Playing widget and Control Center use the same playing rules, so they always agree",
+            "Long lyrics stay on one line in the small island (ending in …) instead of making it jump taller"
+        ),
         249 to listOf(
             "Tasks bubble next to the island: the red count badge is no longer cut off — it sits fully inside the round bubble"
         ),
