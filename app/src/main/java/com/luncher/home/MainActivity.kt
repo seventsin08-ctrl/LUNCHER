@@ -7967,6 +7967,7 @@ class MainActivity : Activity() {
         Glass.shine = settings.ios("shine")
         if (::island.isInitialized) {
             island.splitOn = settings.ios("split")
+            island.liquidSplit = settings.islandLiquidSplit
             // The same functions drive the side bubble and the tap-to-peek on the resting island.
             val modes = if ((settings.ios("split") && settings.islandSideFns) || settings.islandPeek) sideModes() else emptyList()
             island.sideModes = if (settings.ios("split") && settings.islandSideFns) modes else emptyList()

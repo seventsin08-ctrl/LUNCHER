@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        245 to listOf(
+            "Liquid split: a second activity's bubble now stretches out of the Dynamic Island and pinches off",
+            "Liquid merge: when it ends it flows back into the island — and reverses smoothly if it comes back mid-way",
+            "New switch: Settings › Dynamic Island › Liquid Split (off = the old fade)"
+        ),
         244 to listOf(
             "Dynamic Island shows deliveries and rides (Grab, foodpanda, Lalamove, Uber…) from their own notifications — no guessed arrival times",
             "Android 16 Live Updates from any app now appear in the island",

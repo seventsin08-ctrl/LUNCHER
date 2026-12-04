@@ -448,6 +448,62 @@ class DynamicIsland(
         }.also { root.addView(it, FrameLayout.LayoutParams(dp(36), dp(36), Gravity.TOP or Gravity.CENTER_HORIZONTAL)) }
     }
 
+    // ---------------------------------------------------------------- Liquid split / merge
+    /** The bubble stretches out of the island and pinches off (and merges back the same way). */
+    var liquidSplit = true
+    private val bridge: LiquidBridgeView by lazy {
+        LiquidBridgeView(act).apply { elevation = dp(3).toFloat() }
+            .also { root.addView(it, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT)) }
+    }
+    /** 0 = against the island's end, 1 = settled at its own spot. */
+    private var splitP = 1f
+    private var splitX = 0f
+    private var splitHome = 0f
+    private var splitW = 0f
+    private var splitH = 0
+    private var splitAnim: android.animation.ValueAnimator? = null
+    private val splitRunning get() = splitAnim?.isRunning == true
+
+    private fun liquidUsable() = liquidSplit && style != "air" && Motion.scale > 0f
+
+    /** Puts the bubble and the bridge where [splitP] says (one geometry snapshot per frame). */
+    private fun applySplitLiq() {
+        val b = splitBubble
+        val e = LiquidGeom.ease(splitP)
+        b.translationX = LiquidGeom.lerp(splitHome, splitX, e)
+        val sc = 0.72f + 0.28f * e
+        b.scaleX = sc; b.scaleY = sc; b.alpha = 1f
+        val rw = root.width.takeIf { it > 0 } ?: screenW()
+        val r = splitH / 2f
+        val cy = (b.layoutParams as FrameLayout.LayoutParams).topMargin + r
+        bridge.set(rw / 2f + pill.translationX + splitW / 2f, r, rw / 2f + b.translationX, r * sc, cy, splitP, Color.BLACK)
+    }
+
+    /** Runs the split (to 1) or merge (to 0) from wherever it is now, so it can reverse mid-way. */
+    private fun liquidTo(target: Float, onEnd: (() -> Unit)? = null) {
+        splitAnim?.cancel()
+        val from = splitP
+        val dist = abs(target - from)
+        if (dist < 0.001f) { applySplitLiq(); if (target >= 1f) bridge.clear(); onEnd?.invoke(); return }
+        var cancelled = false
+        splitAnim = android.animation.ValueAnimator.ofFloat(from, target).apply {
+            duration = ms((280 * dist).toInt().coerceAtLeast(120))
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { splitP = it.animatedValue as Float; applySplitLiq() }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) {
+                    if (cancelled) return
+                    if (target >= 1f) bridge.clear()
+                    onEnd?.invoke()
+                }
+            })
+            start()
+        }
+    }
+
+    private fun stopLiquid() { splitAnim?.cancel(); splitAnim = null; splitP = 1f; bridge.clear() }
+
     private class SideEntry(val key: String, val live: IslandActivity?, val mode: SideMode?)
 
     /** Other live activities first (a running timer, a call…), then your side functions. */
@@ -617,8 +673,15 @@ class DynamicIsland(
             if (b.visibility == View.VISIBLE && !sideHiding) {
                 sideHiding = true
                 Motion.cancel(b)
-                b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(ms(160))
-                    .withEndAction { if (sideHiding) { b.visibility = View.GONE; sideHiding = false } }.start()
+                if (liquidUsable() && splitH > 0 && pill.visibility == View.VISIBLE && !expanded) {
+                    // Merge: slides back into the island's end, the neck reforms, then it's one shape.
+                    splitX = if (splitRunning) splitX else b.translationX
+                    liquidTo(0f) { if (sideHiding) { b.visibility = View.GONE; sideHiding = false; splitP = 1f; bridge.clear() } }
+                } else {
+                    stopLiquid()
+                    b.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(ms(160))
+                        .withEndAction { if (sideHiding) { b.visibility = View.GONE; sideHiding = false } }.start()
+                }
             }
             return
         }
@@ -633,7 +696,8 @@ class DynamicIsland(
             // It was on its way out but is wanted again: just come back, no blink.
             sideHiding = false
             b.animate().cancel()
-            Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY)
+            if (splitRunning) liquidTo(1f)   // reverses from the current frame
+            else { Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY) }
         }
         sideIndex = sideIndex.coerceIn(0, entries.size - 1)
         val e = entries[sideIndex]
@@ -671,14 +735,23 @@ class DynamicIsland(
         // Always on the right of the island; if there's no room there it simply stays hidden
         // (it used to jump over to the left for a moment while the island was still wide).
         val x = (pill.translationX + w / 2f + dp(6) + h / 2f).takeIf { screenW() / 2f + it + h / 2f <= screenW() - dp(6) }
-        if (x == null) { b.visibility = View.GONE; return }
+        if (x == null) { stopLiquid(); b.visibility = View.GONE; return }
         lp.topMargin = topMargin + ((((if (targetH > 0) targetH else pill.height) * pill.scaleY) - h) / 2).toInt().coerceAtLeast(0)
         b.layoutParams = lp
+        splitW = w; splitH = h
+        splitHome = pill.translationX + w / 2f - h * 0.3f
         if (b.visibility != View.VISIBLE) {
-            // Appear in place (fade + grow) — no flying in from the middle.
-            b.visibility = View.VISIBLE; b.alpha = 0f; b.scaleX = 0.5f; b.scaleY = 0.5f; b.translationX = x
-            Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY)
-        } else if (abs(b.translationX - x) > 0.5f) Motion.spring(b, DynamicAnimation.TRANSLATION_X, x, Motion.FLUID)
+            b.visibility = View.VISIBLE; b.translationX = x
+            if (liquidUsable()) {
+                // Split: grows out of the island's end, the neck stretches, pinches and lets go.
+                splitX = x; splitP = 0f; applySplitLiq(); liquidTo(1f)
+            } else {
+                // Appear in place (fade + grow) — no flying in from the middle.
+                b.alpha = 0f; b.scaleX = 0.5f; b.scaleY = 0.5f
+                Motion.scaleTo(b, 1f, Motion.BOUNCY); Motion.alphaTo(b, 1f, Motion.SNAPPY)
+            }
+        } else if (splitRunning) splitX = x   // retarget the running split; no second animation
+        else if (abs(b.translationX - x) > 0.5f) Motion.spring(b, DynamicAnimation.TRANSLATION_X, x, Motion.FLUID)
     }
 
     /** Apps Gilbert is holding notifications for: (logo, count, package), shown next to him. */
