@@ -838,8 +838,10 @@ class SettingsActivity : Activity() {
         segment(isl, "Island Size Preset", presets, presets.firstOrNull { it.first == s.islandScale.toString() }?.first ?: "") {
             s.islandScale = it.toInt(); pv?.scale = s.islandScale; previewChanged(replay = true); rebuild()
         }
+        toggle(isl, "Tap to Peek", "Tap the resting island: it opens a little on Timer, Date, Tasks, Clock, Fitness and more. " +
+            "Swipe it left or right to choose — your choice stays until you change it", s.islandPeek) { s.islandPeek = it }
         toggle(isl, "Liquid Rainbow", "Air Glass style: tilt your phone left or right and the rainbow and glass flow to " +
-            "that side like liquid, then slosh and settle", s.islandLiquid) { s.islandLiquid = it }
+            "that side like water, on the Home Screen and over other apps", s.islandLiquid) { s.islandLiquid = it }
         toggle(isl, "Side Bubble Functions", "The round bubble beside the island, as tall as the island. Swipe it left or right " +
             "for Timer, Date, Tasks, Clock, Fitness, Weather, Battery and Stopwatch; tap to use it", s.islandSideFns) { s.islandSideFns = it }
         slider(isl, "Island Size", 60, 150, s.islandScale.coerceIn(60, 150), { "$it%" },

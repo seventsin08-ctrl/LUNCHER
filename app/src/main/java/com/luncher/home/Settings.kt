@@ -797,6 +797,10 @@ class Settings(ctx: Context) {
     var kbWidth: Int
         get() = p.getInt("s_kb_width", 100)
         set(v) = put("s_kb_width", v)
+    /** Tap the resting island: it opens a little on your chosen function (swipe to change). */
+    var islandPeek: Boolean
+        get() = p.getBoolean("s_isl_peek", true)
+        set(v) = put("s_isl_peek", v)
     /** Air Glass: tilt the phone and the rainbow flows like liquid. */
     var islandLiquid: Boolean
         get() = p.getBoolean("s_isl_liquid", true)

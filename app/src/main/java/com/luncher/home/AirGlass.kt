@@ -128,7 +128,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
                 // Water: smooth (cosine) blend between the simulated columns.
                 val fx = u * (wa.size - 1); val i0 = fx.toInt().coerceAtMost(wa.size - 2); val t = fx - i0
                 val k = (1f - kotlin.math.cos(t * Math.PI.toFloat())) / 2f
-                y -= (wa[i0] * (1f - k) + wa[i0 + 1] * k) * waterPx
+                y -= ((wa[i0] * (1f - k) + wa[i0 + 1] * k).coerceIn(-1.5f, 1.5f)) * waterPx
             }
             if (i == 0) curve.moveTo(x, y) else curve.lineTo(x, y)
         }
@@ -149,7 +149,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
 
         // Shape the surface for this frame (only when something moves it — a still orb uses the cached curve).
         val amp = if (streak > 0.01f) wobble * minOf(h * 0.12f, 5f * density) else 0f
-        waterPx = minOf(h * 0.2f, 8f * density)
+        waterPx = minOf(h * 0.26f, 11f * density)
         val wa = water
         var peak = 0f
         if (wa != null) for (v in wa) peak = maxOf(peak, abs(v))
@@ -209,7 +209,7 @@ class AirGlassDrawable(private val density: Float = 3f) : Drawable() {
  * level surface (which leans as you tilt the phone) and push on their neighbours, so a tilt sends
  * real waves across that bounce off the ends, slosh back and settle — and the total water stays the same.
  */
-class WaterSurface(private val n: Int = 24) {
+class WaterSurface(private val n: Int = 32) {
     val heights = FloatArray(n)
     private val vel = FloatArray(n)
     private val dev = FloatArray(n)
@@ -224,7 +224,9 @@ class WaterSurface(private val n: Int = 24) {
         while (left > 1e-5f) {
             val h = minOf(left, 1f / 240f); left -= h
             // Heavy, lazy bulk: water takes a moment to follow and swings past a little.
-            leanV += ((target - lean) * 16f - leanV * 2.4f) * h
+            // Heavy and loose: it lags, rushes over, climbs nearly twice as far, then sloshes back.
+            val acc = (target - lean) * 10f - leanV * 1.2f
+            leanV += acc * h
             lean += leanV * h
             var mean = 0f
             // Work on how far each column is from the level (leaning) surface, so a calm tilted
@@ -235,14 +237,16 @@ class WaterSurface(private val n: Int = 24) {
                 val r = dev[if (i == n - 1) n - 1 else i + 1]
                 val lap = l + r - 2f * dev[i]
                 // Pull to the level surface + wave travelling between neighbours + gentle damping.
-                vel[i] += (-dev[i] * 22f + lap * 3600f - vel[i] * 2.6f) * h
+                // The jolt of the phone also throws a ripple across (higher wave modes).
+                val u = 2f * i / (n - 1f) - 1f
+                vel[i] += (-acc * 0.9f * (u * u * u - u * 0.6f) - dev[i] * 9f + lap * 1500f - vel[i] * 1.1f) * h
             }
             for (i in 0 until n) { heights[i] += vel[i] * h; mean += heights[i] }
             // Water doesn't appear or vanish.
             mean /= n
             for (i in 0 until n) heights[i] -= mean
         }
-        var still = abs(leanV) < 0.004f && abs(target - lean) < 0.004f
+        var still = abs(leanV) < 0.003f && abs(target - lean) < 0.003f
         if (still) for (i in 0 until n) {
             val goal = lean * (2f * i / (n - 1f) - 1f)
             if (abs(vel[i]) > 0.01f || abs(heights[i] - goal) > 0.004f) { still = false; break }

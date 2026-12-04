@@ -222,3 +222,67 @@ class SpatialImageView(ctx: Context) : View(ctx) {
         c.restore()
     }
 }
+
+/**
+ * Side-to-side lean for the liquid rainbow, separate from [Tilt] so it keeps working over other apps.
+ * It only listens while an island asks for it and the screen is on (off = no sensor, no battery).
+ */
+object LiquidTilt : SensorEventListener {
+    /** -1 = left edge down, +1 = right edge down. */
+    var x = 0f
+        private set
+    private var manager: SensorManager? = null
+    private var registered = false
+    private var screenOn = true
+    private var receiverOn = false
+    private val listeners = LinkedHashSet<() -> Unit>()
+    private val screen = object : android.content.BroadcastReceiver() {
+        override fun onReceive(c: Context, i: android.content.Intent) {
+            screenOn = i.action != android.content.Intent.ACTION_SCREEN_OFF
+            if (screenOn && listeners.isNotEmpty()) register() else unregister()
+        }
+    }
+
+    fun add(ctx: Context, l: () -> Unit) {
+        listeners += l
+        val app = ctx.applicationContext
+        if (manager == null) manager = app.getSystemService(SensorManager::class.java)
+        if (!receiverOn) {
+            receiverOn = true
+            screenOn = app.getSystemService(android.os.PowerManager::class.java)?.isInteractive ?: true
+            val f = android.content.IntentFilter().apply {
+                addAction(android.content.Intent.ACTION_SCREEN_OFF); addAction(android.content.Intent.ACTION_SCREEN_ON)
+            }
+            runCatching {
+                if (android.os.Build.VERSION.SDK_INT >= 33) app.registerReceiver(screen, f, Context.RECEIVER_NOT_EXPORTED)
+                else app.registerReceiver(screen, f)
+            }
+        }
+        if (screenOn) register()
+    }
+
+    fun remove(l: () -> Unit) {
+        listeners -= l
+        if (listeners.isEmpty()) unregister()
+    }
+
+    private fun register() {
+        if (registered) return
+        val m = manager ?: return
+        val s = m.getDefaultSensor(Sensor.TYPE_GRAVITY) ?: m.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) ?: return
+        registered = m.registerListener(this, s, SensorManager.SENSOR_DELAY_GAME)
+    }
+
+    private fun unregister() {
+        if (!registered) return
+        manager?.unregisterListener(this)
+        registered = false
+    }
+
+    override fun onSensorChanged(e: SensorEvent) {
+        x = (-e.values[0] / SensorManager.GRAVITY_EARTH).coerceIn(-1f, 1f)
+        for (l in listeners.toList()) l()
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+}

@@ -61,7 +61,11 @@ class IslandActivity(
 )
 
 /** A function for the island's side bubble: what it shows (at a given size in px) and what a tap does. */
-class SideMode(val id: String, val label: String, val content: (Context, Int) -> View, val onTap: () -> Unit)
+class SideMode(val id: String, val label: String, val content: (Context, Int) -> View,
+    /** One short live line for the peek ("Ends 14:44", "3 to do"…). */
+    val detail: (() -> String)? = null,
+    /** What a tap does, on the island that was tapped (Home Screen or over an app). */
+    val onTap: (DynamicIsland) -> Unit)
 
 /** A round button in the island's pull-down quick controls. */
 class QuickAction(val iconRes: Int, val label: String, val active: () -> Boolean, val onTap: () -> Unit)
@@ -427,9 +431,110 @@ class DynamicIsland(
         val e = sideEntries().getOrNull(sideIndex) ?: return
         buzz()
         if (e.live != null) { openId(e.live.id); return }
-        e.mode?.onTap?.invoke()
+        e.mode?.onTap?.invoke(this)
         sideKey = null
         splitBubble.postDelayed({ updateSplit() }, 250)
+    }
+
+    // ---------------------------------------------------------------- Standby peek
+    /** Tap the resting island: it opens a little and shows one of your side functions. Swipe to choose; it stays. */
+    /** Functions you can peek at (empty = tapping the resting island does what it used to). */
+    var peekModes: List<SideMode> = emptyList()
+        set(v) { field = v; if (v.isEmpty()) endPeek() }
+    var peekIndex = 0
+    var onPeekIndex: ((Int) -> Unit)? = null
+    var peeking = false
+        private set
+    private val peekView = LinearLayout(act).apply {
+        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        setPadding(dp(8), 0, dp(16), 0); visibility = View.GONE
+    }
+    private var peekDetail: TextView? = null
+    private val peekTick = object : Runnable {
+        override fun run() {
+            if (!peeking) return
+            val m = peekModes.getOrNull(peekIndex)
+            peekDetail?.text = m?.detail?.invoke() ?: "Tap to open · swipe to change"
+            pill.postDelayed(this, 1000L)
+        }
+    }
+    private fun canPeek() = peekModes.isNotEmpty()
+
+    fun peek() {
+        if (!canPeek() || expanded || current() != null || peeking) return
+        peeking = true
+        buzz()
+        showTools(false); showFace(false); parkAtCamera(false); hotspot.visibility = View.GONE
+        compact.visibility = View.INVISIBLE
+        bindPeek(0)
+        peekView.visibility = View.VISIBLE
+        peekView.alpha = 0f
+        peekView.animate().alpha(1f).setStartDelay((70 * Motion.scale).toLong()).setDuration((220 * Motion.scale).toLong()).start()
+        animateSize(dp(214), dp(58), dp(29).toFloat(), squash = false)
+        pill.removeCallbacks(peekTick); pill.post(peekTick)
+    }
+
+    /** Back to the small resting island. */
+    fun endPeek(animate: Boolean = true) {
+        if (!peeking) return
+        peeking = false
+        pill.removeCallbacks(peekTick)
+        peekView.animate().cancel(); peekView.visibility = View.GONE; peekView.removeAllViews(); peekDetail = null
+        if (animate) refresh()
+    }
+
+    private fun bindPeek(dir: Int) {
+        val modes = peekModes
+        if (modes.isEmpty()) return
+        peekIndex = ((peekIndex % modes.size) + modes.size) % modes.size
+        val m = modes[peekIndex]
+        val size = dp(46)
+        peekView.removeAllViews()
+        val row = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        row.addView(m.content(act, size), LinearLayout.LayoutParams(size, size))
+        val texts = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(act).apply {
+            text = m.label; setTextColor(Color.WHITE); textSize = 15f; maxLines = 1
+            typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        })
+        val det = TextView(act).apply {
+            setTextColor(0x99FFFFFF.toInt()); textSize = 12f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END
+            text = m.detail?.invoke() ?: "Tap to open · swipe to change"
+        }
+        peekDetail = det
+        texts.addView(det)
+        // Page dots: which function you're on.
+        val dots = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, dp(3), 0, 0) }
+        for (i in modes.indices) dots.addView(View(act).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL
+                setColor(if (i == peekIndex) Color.WHITE else 0x55FFFFFF) }
+        }, LinearLayout.LayoutParams(dp(4), dp(4)).apply { marginEnd = dp(3) })
+        texts.addView(dots)
+        row.addView(texts, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f).apply { marginStart = dp(10) })
+        peekView.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        if (dir != 0 && Motion.scale > 0f) {
+            row.translationX = dir * dp(46).toFloat(); row.alpha = 0f
+            row.animate().translationX(0f).alpha(1f).setDuration((260 * Motion.scale).toLong())
+                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+        }
+    }
+
+    private fun stepPeek(dir: Int) {
+        if (peekModes.size <= 1) return
+        peekIndex += dir
+        bindPeek(dir)
+        onPeekIndex?.invoke(peekIndex)
+        buzz()
+    }
+
+    private fun tapPeek() {
+        val m = peekModes.getOrNull(peekIndex) ?: return
+        buzz()
+        endPeek(false)
+        m.onTap(this)
+        // Did it open something in the island? If not (stopwatch, an app…), stay on this function.
+        if (!expanded && current() == null) pill.post { if (!expanded && current() == null) { peek(); } }
+        else if (!expanded) refresh()
     }
 
     /** Open one live activity's big panel by id (e.g. the timer). */
@@ -610,6 +715,7 @@ class DynamicIsland(
         compact.addView(accessorySlot, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginStart = dp(6) })
         pill.addView(airGlass, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         pill.addView(compact, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP))
+        pill.addView(peekView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT, Gravity.TOP))
         pill.addView(expandedView, FrameLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT, Gravity.TOP))
         pill.addView(toolsRow, FrameLayout.LayoutParams(MATCH_PARENT, dp(36), Gravity.TOP))
         pill.addView(borderView, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
@@ -620,10 +726,12 @@ class DynamicIsland(
         val detector = GestureDetector(act, object : GestureDetector.SimpleOnGestureListener() {
             override fun onDown(e: MotionEvent) = true
             override fun onSingleTapUp(e: MotionEvent): Boolean {
+                if (peeking) { tapPeek(); return true }
                 val cur = current()
                 // Tap music: the player opens right in the island. Tap anything else: its app.
                 if (!expanded && cur?.open != null && cur.media == null) { buzz(); cur.open.invoke(); return true }
-                if (expanded) collapse() else if (cur == null) {
+                if (expanded) collapse() else if (cur == null && canPeek()) peek()
+                else if (cur == null) {
                     // Tap Gilbert: his card. (The tools still open from the camera strip.)
                     val gil = onFaceTap
                     if (faceOn && face.visibility == View.VISIBLE && gil != null) { buzz(); gil() }
@@ -632,6 +740,7 @@ class DynamicIsland(
                 return true
             }
             override fun onLongPress(e: MotionEvent) {
+                if (peeking) return
                 buzz()
                 // Long-press a live activity: it expands into its full panel.
                 if (!expanded && current() != null) { expand(); return }
@@ -652,6 +761,16 @@ class DynamicIsland(
             override fun onFling(e1: MotionEvent?, e2: MotionEvent, vx: Float, vy: Float): Boolean {
                 if (e1 == null) return false
                 val dx = e2.x - e1.x; val dy = e2.y - e1.y
+                // Peek open: swipe sideways to choose a function (it stays), swipe up or down to close.
+                if (peeking) {
+                    if (abs(dx) > abs(dy) && abs(dx) > dp(24)) stepPeek(if (dx < 0) 1 else -1)
+                    else if (abs(dy) > dp(24)) { buzz(); endPeek() }
+                    return true
+                }
+                // Resting island: a sideways swipe opens the peek on the next function.
+                if (!expanded && current() == null && canPeek() && abs(dx) > abs(dy) && abs(dx) > dp(24)) {
+                    peek(); stepPeek(if (dx < 0) 1 else -1); return true
+                }
                 if (abs(dy) > abs(dx) && dy > dp(30) && !expanded && current() != null) { expand(); return true }
                 if (abs(dy) > abs(dx) && dy < -dp(30) && !expanded) {
                     // Swipe up: dismiss a short pop-up (the previous activity returns).
@@ -672,6 +791,10 @@ class DynamicIsland(
             }
         })
         pill.addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ -> v.pivotX = v.width / 2f; v.pivotY = 0f }
+        pill.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { syncLiquid() }
+            override fun onViewDetachedFromWindow(v: View) { syncLiquid(); endPeek(false) }
+        })
         pill.setOnTouchListener { _, e ->
             if (e.actionMasked == MotionEvent.ACTION_DOWN) {
                 downRawX = e.rawX; downRawY = e.rawY
@@ -1014,6 +1137,8 @@ class DynamicIsland(
 
     private fun refresh() {
         pill.post { updateAirBeats() }
+        // Something live arrived (or the island opened): the peek steps aside.
+        if (peeking && (expanded || current() != null || !canPeek())) endPeek(false)
         val a = current()
         if (a?.media == null) useBeats(false)
         if (!enabled || (a == null && (gameQuiet || (!alwaysShow && !toolsOn && !faceOn)))) {
@@ -1028,7 +1153,7 @@ class DynamicIsland(
                     "3d" -> a.rotationX(-55f).scaleX(0.88f * sizeScale).scaleY(0.88f * sizeScale)
                     else -> a.scaleX(0.7f * sizeScale).scaleY(0.7f * sizeScale)
                 }
-                a.withEndAction { pill.visibility = View.GONE; pill.translationY = 0f; OverlayZones.setIsland(0); onShownChanged?.invoke(false) }.start()
+                a.withEndAction { pill.visibility = View.GONE; pill.translationY = 0f; OverlayZones.setIsland(0); onShownChanged?.invoke(false); syncLiquid() }.start()
             }
             return
         }
@@ -1037,12 +1162,14 @@ class DynamicIsland(
             // Switching apps: the island is simply already there — no swing-in, no growing.
             pill.visibility = View.VISIBLE
             onShownChanged?.invoke(true)
+            syncLiquid()
             pill.animate().cancel(); Motion.cancel(pill)
             pill.alpha = 1f; pill.rotationX = 0f; pill.translationY = 0f
             pill.scaleX = sizeScale; pill.scaleY = sizeScale; pill.translationX = offsetX
         } else if (pill.visibility != View.VISIBLE) {
             pill.visibility = View.VISIBLE
             onShownChanged?.invoke(true)
+            syncLiquid()
             pill.alpha = 0f
             pill.translationX = offsetX
             when (anim) {
@@ -1078,6 +1205,7 @@ class DynamicIsland(
             }
         }
         if (quickMode) return
+        if (peeking) { compact.visibility = View.INVISIBLE; return }
         showTools(a == null && !expanded && toolsOn && toolsOpen)
         showFace(a == null && !expanded && faceOn && !(toolsOn && toolsOpen))
         if (!expanded) animateSize(if (a == null) idleW() else compactWidth(a), if (a == null) idleH() else compactHeight(a),
@@ -1189,11 +1317,14 @@ class DynamicIsland(
     /** Tilt the phone left / right and the Air rainbow and glass flow like liquid. */
     var liquidOn = true
         set(v) { field = v; syncLiquid() }
+    /** The Home Screen is behind an app (the island over apps takes over then). */
+    var liquidPaused = false
+        set(v) { field = v; syncLiquid() }
     private val water = WaterSurface()
     private var liqTarget = 0f; private var liqKicked = 0f
     private var liqRunning = false; private var liqLast = 0L; private var liqAttached = false
     private val liqListener: () -> Unit = {
-        liqTarget = (Tilt.rawX * 1.7f).coerceIn(-1f, 1f)
+        liqTarget = (LiquidTilt.x * 1.7f).coerceIn(-1f, 1f)
         // Ignore sensor jitter so a still phone lets the water rest (and the frame loop stop).
         if (liqRunning || abs(liqTarget - liqKicked) > 0.015f) { liqKicked = liqTarget; kickLiquid() }
     }
@@ -1216,9 +1347,11 @@ class DynamicIsland(
     }
     /** Listen to the motion sensor only while the Air orb is on screen and the feature is on. */
     private fun syncLiquid() {
-        val want = liquidOn && style == "air" && !toolsMode && !overlayMode && Motion.scale > 0f
-        if (want && !liqAttached) { Tilt.add(act, liqListener); liqAttached = true }
-        else if (!want && liqAttached) { Tilt.remove(liqListener); liqAttached = false; liqTarget = 0f; kickLiquid() }
+        // Works on the Home Screen and over other apps; listens only while this island is on screen.
+        val want = liquidOn && style == "air" && !toolsMode && Motion.scale > 0f && !liquidPaused &&
+            pill.isAttachedToWindow && pill.visibility == View.VISIBLE
+        if (want && !liqAttached) { LiquidTilt.add(act, liqListener); liqAttached = true }
+        else if (!want && liqAttached) { LiquidTilt.remove(liqListener); liqAttached = false; liqTarget = 0f; kickLiquid() }
     }
     private fun shimmer() {
         if (Motion.scale <= 0f) { airDrawable.phase = 0.5f; return }
@@ -1257,7 +1390,10 @@ class DynamicIsland(
     private val hotspot by lazy {
         View(act).apply {
             isClickable = true
-            setOnClickListener { if (toolsOn && !toolsOpen && !expanded && current() == null) toggleTools() }
+            setOnClickListener {
+                if (!expanded && current() == null && canPeek()) peek()
+                else if (toolsOn && !toolsOpen && !expanded && current() == null) toggleTools()
+            }
             visibility = View.GONE
         }.also { h ->
             root.addView(h, root.indexOfChild(pill), FrameLayout.LayoutParams(dp(150), dp(72), Gravity.TOP or Gravity.CENTER_HORIZONTAL))
@@ -1978,7 +2114,7 @@ class DynamicIsland(
     }
 
     fun collapse(animate: Boolean = true) {
-        if (!expanded) return
+        if (!expanded) { endPeek(); return }
         expanded = false
         // One-off side panels (Date, Tasks…) go away with the open island.
         activities.keys.filter { it.startsWith("side:") }.forEach { activities.remove(it); transientIds.remove(it) }

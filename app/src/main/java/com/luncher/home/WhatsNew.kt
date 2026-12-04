@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        234 to listOf(
+            "Liquid Rainbow now works everywhere — over other apps too (the sensor stops when the screen is off)",
+            "Mega liquid: the water lags, rushes over, climbs nearly twice as high, ripples and sloshes back",
+            "Tap the resting island: it opens a little on Timer, Date, Tasks, Clock, Fitness and more",
+            "Swipe it left or right to choose — it stays on your choice; tap to open, swipe up to close",
+            "Nothing closes or switches on its own: it stays until you change it"
+        ),
         233 to listOf(
             "Liquid Rainbow is now real water: tilting sends waves across that swing past, slosh back and settle",
             "New iPhone-style Timer: drag the minute ruler, then Start Timer",

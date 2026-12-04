@@ -525,6 +525,9 @@ class MainActivity : Activity() {
         island.quickActions = null // only one tools bar (ToolsBar) — none inside the island
         island.sideIndex = getSharedPreferences("luncher", MODE_PRIVATE).getInt("isl_side_mode", 0)
         island.onSideIndex = { getSharedPreferences("luncher", MODE_PRIVATE).edit().putInt("isl_side_mode", it).apply() }
+        island.peekIndex = getSharedPreferences("luncher", MODE_PRIVATE).getInt("isl_peek_mode", 0)
+        island.onPeekIndex = { i -> getSharedPreferences("luncher", MODE_PRIVATE).edit().putInt("isl_peek_mode", i).apply()
+            island.peekIndex = i; overlayIsland?.peekIndex = i }
         island.allow = { id ->
             settings.islandAllows(when {
                 id == "timerdone" -> "timer"
@@ -750,6 +753,7 @@ class MainActivity : Activity() {
             root.postDelayed({ showHello() }, 250)
         }
         Tilt.resume()
+        if (::island.isInitialized) island.liquidPaused = false
         zoomBackToIcon()
         sky?.wake()
         if (Focus.applySchedule(this) || Focus.current(this)?.id != focusId) applyFocusState(announce = true)
@@ -791,6 +795,7 @@ class MainActivity : Activity() {
         // Opened an app from the landscape page: the side bars may show over other apps again.
         if (::landscape.isInitialized && landscape.isShowing) landscapeChrome(true)
         Tilt.pause()
+        if (::island.isInitialized) island.liquidPaused = true
         orientationWatch?.disable()
         isActive = false
         // Wait a moment: if you're only opening the launcher's own Settings, stay off.
@@ -1104,9 +1109,9 @@ class MainActivity : Activity() {
                     { if (TimerState.total > 0) 1f - (if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining).toFloat() / TimerState.total else 0f },
                     ImageView(ctx).apply { setImageResource(R.drawable.ic_qa_timer); setColorFilter(orange) })
                 else icon(ctx, R.drawable.ic_qa_timer, orange, h)
-            }) {
-                if (TimerState.running || TimerState.paused) { if (!island.openId("timer")) showTimerPopup() }
-                else island.showPanel(IslandActivity("side:timer", null, R.drawable.ic_qa_timer, orange, "Timer", "Pick how long", "",
+            }, detail = { if (TimerState.running || TimerState.paused) (if (TimerState.paused) "Paused · " else "") + TimerState.format(if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining) + " left" else "Tap to set a timer" }) { isl ->
+                if (TimerState.running || TimerState.paused) { if (!isl.openId("timer")) showTimerPopup() }
+                else isl.showPanel(IslandActivity("side:timer", null, R.drawable.ic_qa_timer, orange, "Timer", "Pick how long", "",
                     false, orange, custom = { timerIslandPanel(it) }))
             },
             SideMode("date", "Date", { ctx, h ->
@@ -1116,9 +1121,9 @@ class MainActivity : Activity() {
                     addView(label(ctx, java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault()).format(cal.time).uppercase(), red, h * 0.2f))
                     addView(label(ctx, "${cal.get(java.util.Calendar.DAY_OF_MONTH)}", Color.WHITE, h * 0.36f))
                 }
-            }) {
+            }, detail = { java.text.SimpleDateFormat("EEEE, MMM d", java.util.Locale.getDefault()).format(java.util.Date()) }) { isl ->
                 val cal = java.util.Calendar.getInstance()
-                island.showPanel(IslandActivity("side:date", infoIcon("cal", "📅"), 0, 0,
+                isl.showPanel(IslandActivity("side:date", infoIcon("cal", "📅"), 0, 0,
                     java.text.SimpleDateFormat("MMM", java.util.Locale.getDefault()).format(cal.time).uppercase(), "Today",
                     "${cal.get(java.util.Calendar.DAY_OF_MONTH)}", false, red, custom = { InfoViews.monthCard(it, InfoData.eventsToday(this)) }))
             },
@@ -1130,21 +1135,21 @@ class MainActivity : Activity() {
                         background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(red) }
                     }, FrameLayout.LayoutParams((h * 0.34f).toInt(), (h * 0.34f).toInt(), Gravity.TOP or Gravity.END))
                 }
-            }) {
+            }, detail = { IosWidgets.loadReminders(this).firstOrNull { !it.second }?.first ?: "Nothing to do" }) { isl ->
                 val next = IosWidgets.loadReminders(this).firstOrNull { !it.second }?.first
-                island.showPanel(IslandActivity("side:tasks", null, R.drawable.ic_qa_tasks, blue, "Tasks",
+                isl.showPanel(IslandActivity("side:tasks", null, R.drawable.ic_qa_tasks, blue, "Tasks",
                     next ?: "Nothing to do", "", false, blue, custom = { tasksIslandPanel(it) }))
             },
-            SideMode("clock", "Clock", { ctx, _ -> SideClockView(ctx) }) {
+            SideMode("clock", "Clock", { ctx, _ -> SideClockView(ctx) }, detail = { java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date()) + " · tap for alarms" }) { _ ->
                 try { startActivity(Intent(android.provider.AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (_: Exception) { toast("No clock app found") }
             },
             SideMode("fitness", "Fitness", { ctx, h ->
                 ringWith(ctx, h, green, { if (InfoData.stepsToday > 0) InfoData.stepsToday / 10000f else 0f },
                     glyph(ctx, IslandGlyphs.forEmoji("🚶", h)))
-            }) {
+            }, detail = { if (InfoData.stepsToday < 0) "Allow Physical activity" else String.format(java.util.Locale.getDefault(), "%,d steps today", InfoData.stepsToday) }) { isl ->
                 if (InfoData.stepsToday < 0) toast("Allow Physical activity for the launcher to count steps")
-                else island.showPanel(IslandActivity("side:fitness", infoIcon("steps", "🚶", green), 0, 0, "",
+                else isl.showPanel(IslandActivity("side:fitness", infoIcon("steps", "🚶", green), 0, 0, "",
                     "Steps today", String.format(java.util.Locale.getDefault(), "%,d", InfoData.stepsToday), false, green,
                     custom = { InfoViews.stepsIsland(it) }))
             },
@@ -1157,19 +1162,19 @@ class MainActivity : Activity() {
                         LinearLayout.LayoutParams((h * 0.36f).toInt(), (h * 0.36f).toInt()))
                     addView(label(ctx, "${w.temp}°", Color.WHITE, h * 0.22f))
                 }
-            }) {
+            }, detail = { InfoData.loadWeather(this)?.let { w -> "${w.temp}° · " + InfoData.condition(w.code).second } ?: "Not available yet" }) { isl ->
                 val w = InfoData.loadWeather(this)
                 if (w == null) toast("Weather isn't available yet")
                 else {
                     val (e, cond) = InfoData.condition(w.code)
-                    island.showPanel(IslandActivity("side:weather", infoIcon("w$e", e), 0, 0, "${w.temp}°", cond,
+                    isl.showPanel(IslandActivity("side:weather", infoIcon("w$e", e), 0, 0, "${w.temp}°", cond,
                         "${w.hi}/${w.lo}", false, 0xFFFF9F68.toInt(), custom = { InfoViews.weatherGauge(it, InfoData.weather) }))
                 }
             },
             SideMode("battery", "Battery", { ctx, h ->
                 val c = if (batteryCharging) green else if (batteryLevel <= 20) red else Color.WHITE
                 ringWith(ctx, h, c, { batteryLevel / 100f }, label(ctx, "$batteryLevel", c, h * 0.22f))
-            }) {
+            }, detail = { "$batteryLevel%" + if (batteryCharging) " · charging" else "" }) { isl ->
                 try { startActivity(Intent(Intent.ACTION_POWER_USAGE_SUMMARY).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 catch (_: Exception) { toast("Battery $batteryLevel%" + if (batteryCharging) " · charging" else "") }
             },
@@ -1177,11 +1182,17 @@ class MainActivity : Activity() {
                 if (StopwatchState.active) label(ctx, StopwatchState.format(StopwatchState.elapsed()).substringBefore('.'),
                     if (StopwatchState.running) orange else Color.WHITE, h * 0.2f)
                 else icon(ctx, R.drawable.ic_qa_timer, Color.WHITE, h)
-            }) {
+            }, detail = { if (StopwatchState.active) StopwatchState.format(StopwatchState.elapsed()) + if (StopwatchState.running) "" else " · paused" else "Tap to start" }) { isl ->
                 if (StopwatchState.running) StopwatchState.pause(this) else StopwatchState.start(this)
                 toast(if (StopwatchState.running) "Stopwatch started" else "Stopwatch paused · " + StopwatchState.format(StopwatchState.elapsed()))
             }
         )
+    }
+
+    /** Fold whichever island is open (Home Screen or over an app). */
+    private fun collapseIslands() {
+        if (::island.isInitialized) island.collapse()
+        overlayIsland?.collapse()
     }
 
     /** Island Tasks panel: the nearest thing to do, tick it off, or see them all. */
@@ -1208,13 +1219,13 @@ class MainActivity : Activity() {
                 haptic(it, HapticFeedbackConstants.CONFIRM)
                 items[next] = items[next].first to true
                 IosWidgets.saveReminders(ctx, items)
-                island.collapse()
+                collapseIslands()
             }
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
         row.addView(TextView(ctx).apply {
             text = "All tasks…"; gravity = Gravity.CENTER; textSize = 15f; setTextColor(Color.WHITE)
             background = Glass.pill(0x33FFFFFF, dp(20).toFloat()); isClickable = true
-            setOnClickListener { haptic(it); island.collapse(); showTasksPanel() }
+            setOnClickListener { haptic(it); collapseIslands(); showTasksPanel() }
         }, LinearLayout.LayoutParams(0, dp(42), 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
         addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
     }
@@ -1245,11 +1256,11 @@ class MainActivity : Activity() {
             setOnClickListener {
                 haptic(it, HapticFeedbackConstants.CONFIRM)
                 prefs.edit().putInt("timer_last_min", mins).apply()
-                island.collapse()
+                collapseIslands()
                 TimerState.start(this@MainActivity, mins)
                 refreshIslandTimer(); updateInfoIsland(false)
             }
-            setOnLongClickListener { haptic(it); island.collapse(); showTimerPicker(null); true }
+            setOnLongClickListener { haptic(it); collapseIslands(); showTimerPicker(null); true }
         }, LinearLayout.LayoutParams(WRAP_CONTENT, dp(54)))
         row.addView(View(ctx), LinearLayout.LayoutParams(0, 1, 1f))
         row.addView(time, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
@@ -1290,7 +1301,7 @@ class MainActivity : Activity() {
         val sub = TextView(ctx).apply { setTextColor(0x99FFFFFF.toInt()); textSize = 15f }
         centre.addView(ringRow); centre.addView(big); centre.addView(sub)
         val cancel = roundBtn("close", 0xFF5C1A17.toInt(), 0xFFFF453A.toInt()) {
-            island.collapse(); TimerState.cancel(this@MainActivity); refreshIslandTimer(); updateInfoIsland(false)
+            collapseIslands(); TimerState.cancel(this@MainActivity); refreshIslandTimer(); updateInfoIsland(false)
         }
         addView(pauseBtn, LinearLayout.LayoutParams(dp(58), dp(58)))
         addView(centre, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
@@ -1556,6 +1567,10 @@ class MainActivity : Activity() {
         applyIslandExtras(ov)
         ov.quickActions = island.quickActions
         ov.idleTools = island.idleTools
+        ov.peekModes = island.peekModes
+        ov.peekIndex = island.peekIndex
+        ov.onPeekIndex = island.onPeekIndex
+        ov.liquidOn = island.liquidOn
         ov.faceOn = island.faceOn
         ov.configureFace(settings)
         ov.beatsOn = settings.islandBeats
@@ -2007,6 +2022,7 @@ class MainActivity : Activity() {
         island.sizeScale = settings.islandScale / 100f
         island.style = settings.islandStyle
         island.liquidOn = settings.islandLiquid
+        overlayIsland?.liquidOn = settings.islandLiquid
         island.anim = settings.islandAnim
         island.offsetX = dp(settings.islandX).toFloat()
         island.applyLook()
@@ -7834,7 +7850,11 @@ class MainActivity : Activity() {
         Glass.shine = settings.ios("shine")
         if (::island.isInitialized) {
             island.splitOn = settings.ios("split")
-            island.sideModes = if (settings.ios("split") && settings.islandSideFns) sideModes() else emptyList()
+            // The same functions drive the side bubble and the tap-to-peek on the resting island.
+            val modes = if ((settings.ios("split") && settings.islandSideFns) || settings.islandPeek) sideModes() else emptyList()
+            island.sideModes = if (settings.ios("split") && settings.islandSideFns) modes else emptyList()
+            island.peekModes = if (settings.islandPeek) modes else emptyList()
+            overlayIsland?.peekModes = island.peekModes
             island.morphOn = settings.ios("morph")
         }
         if (::controlCenter.isInitialized) {
