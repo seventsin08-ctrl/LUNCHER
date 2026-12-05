@@ -768,7 +768,7 @@ class DynamicIsland(
         if (lp.width != h || lp.height != h) { lp.width = h; lp.height = h }
         // Always on the right of the island; if there's no room there it simply stays hidden
         // (it used to jump over to the left for a moment while the island was still wide).
-        val x = (pill.translationX + w / 2f + dp(6) + h / 2f).takeIf { screenW() / 2f + it + h / 2f <= screenW() - dp(6) }
+        val x = (pill.translationX + w / 2f + dp(IslandGeometry.SATELLITE_GAP_DP) + h / 2f).takeIf { screenW() / 2f + it + h / 2f <= screenW() - dp(6) }
         if (x == null) { stopLiquid(); b.visibility = View.GONE; return }
         lp.topMargin = topMargin + ((((if (targetH > 0) targetH else pill.height) * pill.scaleY) - h) / 2).toInt().coerceAtLeast(0)
         b.layoutParams = lp
@@ -1775,14 +1775,14 @@ class DynamicIsland(
         style == "lens" -> dp(36)        // the small round glass lens around the camera (tap it for the tools)
         style == "air" && !toolsOn -> dp(AIR_W)   // the iPhone Air glass orb
         toolsOn -> camera?.let { maxOf(dp(46), it.width() + dp(22)) } ?: dp(48)   // tucked around the front camera
-        else -> dp(118)
+        else -> dp(IslandGeometry.PILL_W_DP)   // one compact resting capsule — no wide empty shell
     }
     private fun idleH() = when {
         faceOn && !(toolsOn && toolsOpen) -> dp(faceSize)
         style == "lens" -> dp(36)   // round lens closed, and the same height for the open tools row
         style == "air" && !toolsOn -> dp(AIR_H)
         toolsOn && !toolsOpen -> camera?.let { maxOf(dp(32), it.height() + dp(14)) } ?: dp(36)
-        else -> dp(36)
+        else -> dp(IslandGeometry.IDLE_H_DP)
     }
 
     /**
@@ -2070,7 +2070,7 @@ class DynamicIsland(
         // One reserved line, always: a long lyric ends in "…" instead of wrapping and making the
         // island jump between one and two lines as the lyrics change.
         label.maxLines = 1
-        return dp(36)
+        return if (a.media != null) dp(36) else dp(IslandGeometry.COMPACT_H_DP)
     }
 
     private fun compactWidth(a: IslandActivity): Int {
@@ -2088,8 +2088,11 @@ class DynamicIsland(
         val barsW = (if (a.showBars) dp(28) else 0) + (if (a.accessory != null) dp(28) else 0)
         val count = visibleList().size
         val dotsW = if (count > 1) dp(10) else 0
-        return (dp(8) + dp(22) + dp(8) + textW + barsW + trailW + dp(14) + dotsW + privacySlot())
-            .coerceIn(dp(120), screenW().coerceAtLeast(dp(300)) - dp(60))
+        // One pill holds icon + text + count; it is only as wide as that (120–160 dp), so there is never
+        // an empty stretch in the middle. A second activity goes to the separate satellite instead.
+        val need = dp(8) + dp(22) + dp(8) + textW + barsW + trailW + dp(14) + dotsW + privacySlot()
+        val maxW = minOf(dp(IslandGeometry.COMPACT_MAX_W_DP) + privacySlot(), screenW().coerceAtLeast(dp(300)) - dp(60))
+        return need.coerceIn(dp(IslandGeometry.COMPACT_MIN_W_DP), maxW)
     }
 
     private var boundIcon: Bitmap? = null

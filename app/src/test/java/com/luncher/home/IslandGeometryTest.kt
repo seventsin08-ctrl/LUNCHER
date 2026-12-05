@@ -77,11 +77,12 @@ class IslandGeometryTest {
     }
 
     @Test fun aHugeSidewaysValueStillStaysOnScreen() {
-        // The old bug saved ~180 dp; the pill (236 px) must still fit inside 720 px with 8 px to spare.
+        // The old bug saved ~180 dp; the resting pill must still fit inside 720 px with 8 px to spare.
+        val pillPx = IslandGeometry.PILL_W_DP * 2f
         val s = place(null, x = 180)
-        assertEquals((720 - 236) / 2f - 8f, s.offsetX, 0.5f)
+        assertEquals((720 - pillPx) / 2f - 8f, s.offsetX, 0.5f)
         val c = place(floatArrayOf(360f, 60f), cdx = 999)
-        assertEquals((720 - 236) / 2f - 8f, c.offsetX, 0.5f)
+        assertEquals((720 - pillPx) / 2f - 8f, c.offsetX, 0.5f)
     }
 
     @Test fun landscapeWidthGivesMoreRoom() {

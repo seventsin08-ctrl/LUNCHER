@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        262 to listOf(
+            "Dynamic Island: only ever one Island over your apps. A realm switch (or Android rebuilding the Home Screen) could leave the old Island window behind, showing a second, empty capsule over Home — the newest Island now always removes any older one, and a closed Home can no longer bring one back",
+            "Dynamic Island: a smaller resting capsule (88 × 32 dp), a single live activity stays 120–160 dp wide with no empty middle, and the side bubble sits 7 dp from it"
+        ),
         261 to listOf(
             "ODIN'S VAULT Realms (Settings › ODIN'S VAULT › Realms): up to three extra Home Screens, each opened by its own code at the same Vault screen — no chooser, no hints. Each realm has its own wallpaper, icons, layout, hidden apps and Simple Mode. Only Primary can add, rename, recolour, re-code, turn off or remove realms, and only Primary can change ODIN'S VAULT. Your current setup is Primary and is unchanged",
             "Realm codes are stored like your Vault code (Argon2id, never in plain text). Inactive realms are encrypted with an Android Keystore key. A realm can't restore backups or reset anything outside itself"

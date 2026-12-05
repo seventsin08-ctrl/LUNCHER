@@ -16,7 +16,34 @@ import kotlin.math.roundToInt
  */
 object IslandGeometry {
     const val PILL_H_DP = 36
-    const val PILL_W_DP = 118
+    /** The resting (idle) capsule: one silhouette, 72–96 × 28–34 dp. */
+    const val PILL_W_DP = 88
+    const val IDLE_H_DP = 32
+    /** One live activity in compact form: 120–160 × 30–36 dp (music keeps its wider lyric capsule). */
+    const val COMPACT_MIN_W_DP = 120
+    const val COMPACT_MAX_W_DP = 160
+    const val COMPACT_H_DP = 34
+    /** The separate satellite (a second activity): 30–36 dp round, 6–8 dp from the island. */
+    const val SATELLITE_DP = 34
+    const val SATELLITE_GAP_DP = 7
+
+    /** Motion budgets (ms, before the user's animation-speed scale). */
+    const val MS_IDLE_TO_COMPACT = 210
+    const val MS_EXPAND = 280
+    const val MS_COLLAPSE = 220
+    const val MS_SPLIT_MERGE = 280
+    /** A realm (theme) switch crossfades colour and material, never the Island itself. */
+    const val MS_THEME_CROSSFADE = 210
+
+    /** Compact width (dp) for content of [contentDp]: never a blank stretch, never past the cap. */
+    fun compactWidthDp(contentDp: Int): Int = contentDp.coerceIn(COMPACT_MIN_W_DP, COMPACT_MAX_W_DP)
+
+    /** Activities shown at once: one per id (the newest wins), so no state can ever draw twice. */
+    fun <T> dedupeById(items: List<T>, id: (T) -> String): List<T> {
+        val seen = LinkedHashMap<String, T>()
+        for (x in items) { seen.remove(id(x)); seen[id(x)] = x }
+        return seen.values.toList()
+    }
     /** Ranges (dp) for the user's position, shared by the sliders and dragging. */
     val X_RANGE = -160..160
     val NUDGE_RANGE = -20..400
@@ -78,7 +105,7 @@ object IslandGeometry {
         s.islandFace -> s.gilbertSize to s.gilbertSize
         s.islandStyle == "lens" -> PILL_H_DP to PILL_H_DP
         s.islandStyle == "air" -> AIR_W to AIR_H
-        else -> PILL_W_DP to PILL_H_DP
+        else -> PILL_W_DP to IDLE_H_DP
     }
 
     /** Apply a drag of (dx, dy) px to the saved position (the camera offsets when on the camera). */

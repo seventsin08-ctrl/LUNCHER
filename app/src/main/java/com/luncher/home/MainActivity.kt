@@ -118,7 +118,16 @@ class MainActivity : Activity() {
 
         private val EASE = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
         private val SPRING = OvershootInterpolator(1.6f)
+
+        /**
+         * One Island over other apps, process-wide. A recreated Home (realm switch, configuration change)
+         * must never leave the old instance's overlay window behind: the newest attach removes any other.
+         */
+        private var overlayOwner: java.lang.ref.WeakReference<MainActivity>? = null
     }
+
+    /** Set in onDestroy: delayed attach callbacks of a destroyed Home do nothing. */
+    private var destroyed = false
 
     private lateinit var prefs: SharedPreferences
     private lateinit var settings: Settings
@@ -401,7 +410,7 @@ class MainActivity : Activity() {
             // behind it until the separate Vault code is entered. Android's unlock never opens the Vault.
             vault?.androidUnlocked()
             if (VaultGate.required(this@MainActivity)) { showVaultGate(); return }
-            if (!isActive && !isFinishing && vaultPrivacyOn()) mainHandler.postDelayed({ if (!isActive) runCatching { attachOverlayIsland() } }, 300)
+            if (!isActive && !isFinishing && vaultPrivacyOn()) { mainHandler.removeCallbacks(delayedAttach); mainHandler.postDelayed(delayedAttach, 300) }
             if (isActive || hasWindowFocus()) {
                 if (settings.ios("lockpage") && ::lockCover.isInitialized && !overlayOpen()) lockCover.show() else playUnlockZoom()
             }
@@ -821,9 +830,8 @@ class MainActivity : Activity() {
         orientationWatch?.disable()
         isActive = false
         // Wait a moment: if you're only opening the launcher's own Settings, stay off.
-        mainHandler.postDelayed({
-            if (!isActive && !SettingsActivity.visible && !isFinishing) runCatching { attachOverlayIsland() }
-        }, 450)
+        mainHandler.removeCallbacks(delayedAttach)
+        mainHandler.postDelayed(delayedAttach, 450)
         // Keep it there while you're in other apps: if Android drops the window (or you just granted
         // the permission), it comes straight back.
         mainHandler.removeCallbacks(overlayKeeper)
@@ -1392,8 +1400,11 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        destroyed = true
         VaultGate.listeners -= vaultGateListener
         mainHandler.removeCallbacks(overlayKeeper)
+        mainHandler.removeCallbacks(delayedAttach)
+        mainHandler.removeCallbacks(unhideIsland)
         privacyWatch?.stop(); privacyWatch = null
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(rotationListener) }
         GameState.unlisten(gameListener)
@@ -1587,8 +1598,16 @@ class MainActivity : Activity() {
         if (!isActive && !isFinishing) runCatching { attachOverlayIsland() }
     }
 
+    /** Leaving Home: float the Island over the app after a moment (not for the launcher's own Settings). */
+    private val delayedAttach = Runnable {
+        if (!destroyed && !isActive && !SettingsActivity.visible && !isFinishing) runCatching { attachOverlayIsland() }
+    }
+
     private fun attachOverlayIsland() {
+        if (destroyed || isActive || isDestroyed) return
         if (overlayIsland != null || !::island.isInitialized) return
+        // Exactly one overlay Island: a previous Home instance's window (if any survived) goes first.
+        overlayOwner?.get()?.let { other -> if (other !== this) runCatching { other.detachOverlayIsland() } }
         if (islandHiddenNow()) return
         if (vaultBlocksOverlay()) return
         if (!settings.island || !settings.islandOverApps) return
@@ -1726,6 +1745,7 @@ class MainActivity : Activity() {
         if (runCatching { wm.addView(pad, tlp) }.isFailure) { runCatching { wm.removeViewImmediate(holder) }; return }
         DragPass.watch(wm, pad)
         overlayIsland = ov; overlayRoot = holder; overlayWm = wm; overlayLp = lp
+        overlayOwner = java.lang.ref.WeakReference(this)
         overlayTouch = pad; overlayTouchLp = tlp
         overlayAttachedAt = android.os.SystemClock.uptimeMillis()
         ov.gameQuiet = GameState.playing
@@ -1846,7 +1866,7 @@ class MainActivity : Activity() {
 
     private val overlayKeeper: Runnable = object : Runnable {
         override fun run() {
-            if (isActive || isFinishing || !::island.isInitialized) return
+            if (destroyed || isActive || isFinishing || !::island.isInitialized) return
             if (!SettingsActivity.visible && settings.island && settings.islandOverApps && !vaultBlocksOverlay() &&
                 overlayRoot?.isAttachedToWindow != true) {
                 runCatching { detachOverlayIsland(); attachOverlayIsland() }
@@ -1896,6 +1916,7 @@ class MainActivity : Activity() {
         overlayTouch?.let { t -> runCatching { overlayWm?.removeViewImmediate(t) } }
         overlayIsland = null; overlayRoot = null; overlayWm = null; overlayLp = null
         overlayTouch = null; overlayTouchLp = null; overlayTouching = false
+        if (overlayOwner?.get() === this) overlayOwner = null
     }
 
     /**
