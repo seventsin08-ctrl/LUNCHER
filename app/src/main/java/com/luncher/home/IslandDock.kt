@@ -45,6 +45,8 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
     var peekMs = 3000L
     var openMs = 8000L
     var haptics: () -> Boolean = { true }
+    /** The real screen right now in px (the host Activity is portrait-locked; its own metrics can stay upright). */
+    var screen: () -> Pair<Int, Int> = { resources.displayMetrics.widthPixels to resources.displayMetrics.heightPixels }
 
     var phase = Phase.DOCKED; private set
     /** The chosen activity (kept while it exists; the dock never switches on its own). */
@@ -138,6 +140,15 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
         capsule.contentDescription = "${a.title}. ${a.subtitle}. ${a.trailing ?: ""}"
     }
 
+    /** Turned sideways: the handle grows out of a small pill shape at the edge (no data shown). */
+    fun arrive() {
+        if (phase != Phase.DOCKED || handle.visibility != View.VISIBLE || Motion.scale <= 0f) return
+        handle.animate().cancel()
+        handle.alpha = 0f; handle.scaleY = 0.35f; handle.scaleX = 3f; handle.translationX = -dp(10f)
+        handle.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setDuration(ms(260))
+            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+    }
+
     // ---------------------------------------------------------------- panel
 
     private var boundShape: String? = null
@@ -153,7 +164,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
     private fun bindPanel(a: IslandActivity) {
         boundShape = shapeKey(a)
         panel.removeAllViews()
-        val avail = resources.displayMetrics.widthPixels / resources.displayMetrics.density
+        val avail = screen().first / resources.displayMetrics.density
         val pw = dpi(DockGesture.panelWidthDp(avail).roundToInt())
         (panel.layoutParams as LayoutParams).width = pw
         val head = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
@@ -287,6 +298,19 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    private var panelSpring: SpringAnimation? = null
+    /** Velocity-aware spring for the expanded panel's sideways position. */
+    private fun springPanel(to: Float, velocity: Float, end: () -> Unit) {
+        panelSpring?.cancel(); panel.animate().cancel()
+        if (Motion.scale <= 0f) { panel.translationX = to; end(); return }
+        panelSpring = SpringAnimation(panel, DynamicAnimation.TRANSLATION_X, to).apply {
+            spring = SpringForce(to).apply { dampingRatio = 0.86f; stiffness = (520f / (Motion.scale * Motion.scale)).coerceIn(50f, 5000f) }
+            setStartVelocity(velocity)
+            addEndListener { _, canceled, _, _ -> if (!canceled) end() }
+            start()
+        }
+    }
+
     /** Reveal the compact capsule (from the handle, a finished drag, or the accessible action). */
     fun peek(velocity: Float = 0f) {
         val a = selected() ?: return
@@ -309,7 +333,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
         val a = selected() ?: return
         val g = ++gen
         phase = Phase.EXPANDED
-        capSpring?.cancel()
+        capSpring?.cancel(); panelSpring?.cancel()
         bindPanel(a)
         fitWindowToPanel()
         panel.visibility = View.VISIBLE
@@ -327,13 +351,13 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
 
     private fun fitWindowToPanel() {
         val lp = panel.layoutParams as LayoutParams
-        val maxH = resources.displayMetrics.heightPixels - dpi(32)
+        val maxH = screen().second - dpi(32)
         panel.measure(MeasureSpec.makeMeasureSpec(lp.width, MeasureSpec.EXACTLY), MeasureSpec.makeMeasureSpec(maxH, MeasureSpec.AT_MOST))
         onWindow(lp.width + capM * 2, minOf(panel.measuredHeight + dpi(16), maxH + dpi(16)))
     }
 
     /** Back to the handle. Values stay in memory; nothing is shown until asked again. */
-    fun dock(animated: Boolean) {
+    fun dock(animated: Boolean, velocity: Float = 0f) {
         val g = ++gen
         removeCallbacks(autoDock)
         val from = phase
@@ -346,11 +370,15 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
                 if (handle.visibility == View.VISIBLE && Motion.scale > 0f) { handle.alpha = 0f; handle.animate().alpha(1f).setDuration(ms(160)).start() }
             }
         }
-        if (!animated || Motion.scale <= 0f) { capSpring?.cancel(); capsule.translationX = capHidden(); finish(); return }
+        if (!animated || Motion.scale <= 0f) { capSpring?.cancel(); panelSpring?.cancel(); capsule.translationX = capHidden(); finish(); return }
         when (from) {
-            Phase.EXPANDED -> panel.animate().alpha(0f).translationX(dp(48f)).setDuration(ms(200))
-                .setInterpolator(android.view.animation.PathInterpolator(0.4f, 0f, 0.2f, 1f)).withEndAction(finish).start()
-            Phase.PEEK, Phase.DRAGGING -> springCapsule(capHidden(), 0f, finish)
+            Phase.EXPANDED -> {
+                // Slides back toward the dock with the finger's speed; content fades as it goes.
+                val out = panel.width.toFloat().coerceAtLeast(dp(120f)) * 0.6f
+                panel.animate().alpha(0f).setDuration(ms(180)).start()
+                springPanel(out, velocity.coerceAtLeast(0f), finish)
+            }
+            Phase.PEEK, Phase.DRAGGING -> springCapsule(capHidden(), velocity.coerceAtLeast(0f), finish)
             else -> finish()
         }
     }
@@ -431,7 +459,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
                         if (axis == DockGesture.Axis.OTHER && out > 0f && abs(out) > abs(e.rawY - downY)) {
                             removeCallbacks(autoDock)
                             if (dragFrom == Phase.PEEK) capsule.translationX = out * 0.9f
-                            else panel.translationX = out * 0.9f
+                            else { panelSpring?.cancel(); panel.translationX = out * 0.9f; panel.alpha = (1f - out / dp(220f)).coerceIn(0.35f, 1f) }
                         }
                     }
                     else -> {}
@@ -451,14 +479,14 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
                     } else if (tapReveal && axis == DockGesture.Axis.UNDECIDED) peek()
                     Phase.PEEK -> {
                         val out = outward(e)
-                        if (axis == DockGesture.Axis.OTHER && DockGesture.docks(out / dpx, (e.rawY - downY) / dpx, vx / dpx)) dock(animated = true)
+                        if (axis == DockGesture.Axis.OTHER && DockGesture.docks(out / dpx, (e.rawY - downY) / dpx, vx / dpx)) dock(animated = true, velocity = vx)
                         else if (axis == DockGesture.Axis.UNDECIDED) expand()       // tap on the capsule opens the controls
                         else { springCapsule(0f, vx) {}; armAutoDock() }
                     }
                     Phase.EXPANDED -> {
                         val out = outward(e)
-                        if (DockGesture.docks(out / dpx, (e.rawY - downY) / dpx, vx / dpx)) dock(animated = true)
-                        else { panel.animate().translationX(0f).setDuration(ms(160)).start(); armAutoDock() }
+                        if (DockGesture.docks(out / dpx, (e.rawY - downY) / dpx, vx / dpx)) dock(animated = true, velocity = vx)
+                        else { springPanel(0f, vx) {}; panel.animate().alpha(1f).setDuration(ms(140)).start(); armAutoDock() }
                     }
                     else -> {}
                 }
@@ -475,7 +503,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
         when (phase) {
             Phase.DRAGGING -> dock(animated = true)
             Phase.PEEK -> { springCapsule(0f, 0f) {}; armAutoDock() }
-            Phase.EXPANDED -> { panel.animate().translationX(0f).setDuration(ms(160)).start(); armAutoDock() }
+            Phase.EXPANDED -> { springPanel(0f, 0f) {}; panel.animate().alpha(1f).setDuration(ms(140)).start(); armAutoDock() }
             else -> {}
         }
         axis = DockGesture.Axis.UNDECIDED
@@ -490,7 +518,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
     }
 
     override fun onDetachedFromWindow() {
-        removeCallbacks(autoDock); capSpring?.cancel(); vt?.recycle(); vt = null
+        removeCallbacks(autoDock); capSpring?.cancel(); panelSpring?.cancel(); vt?.recycle(); vt = null
         super.onDetachedFromWindow()
     }
 }

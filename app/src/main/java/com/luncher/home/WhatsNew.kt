@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        258 to listOf(
+            "Landscape Dynamic Island: sideways, the right-edge dock is now the only island — games, timers, music, steps and notifications can no longer bring back the top-centre island. Swipe in from the handle to see an activity, swipe out to send it back (it follows your finger and your flick speed)",
+            "ODIN'S VAULT sealed: no island and no dock, upright or sideways"
+        ),
         257 to listOf(
             "ODIN'S VAULT: no more \"Pin app?\" every time — the Vault code screen now has a \"Pin this screen\" button instead. Want it automatic? Settings › ODIN'S VAULT › Ask To Pin Automatically (asks once per lock, never twice)"
         ),

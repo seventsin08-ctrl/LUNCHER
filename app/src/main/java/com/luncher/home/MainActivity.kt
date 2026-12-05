@@ -1382,8 +1382,9 @@ class MainActivity : Activity() {
         val g = GameState.playing
         // The island stays available over games but steps aside: it fades away when idle,
         // fades back in for notifications, and stays while music is playing.
-        overlayRoot?.visibility = View.VISIBLE
         overlayIsland?.gameQuiet = g
+        // Which surface shows is decided in one place only (a game must never bring back the top island sideways).
+        if (overlayRoot != null) applyOverlayLook()
         tapZone?.setHidden(g || searchingNow)
         if (::sideHud.isInitialized) runCatching { if (g) sideHud.dismiss() else sideHud.rest() }
     }
@@ -1718,6 +1719,7 @@ class MainActivity : Activity() {
                 }
             }
         }
+        if (overlayLookWanted() != IslandPresentation.Look.TOP) holder.visibility = View.INVISIBLE
         if (runCatching { wm.addView(holder, lp) }.isFailure) return
         if (runCatching { wm.addView(pad, tlp) }.isFailure) { runCatching { wm.removeViewImmediate(holder) }; return }
         DragPass.watch(wm, pad)
@@ -1730,8 +1732,8 @@ class MainActivity : Activity() {
         for (a in island.snapshot()) ov.put(a)
         ov.onChanged = { landDock?.refresh() }
         // Sideways: start docked at the right edge (never flash the top-centre pill first).
-        if (isSideways() && settings.islandLandDock) holder.visibility = View.INVISIBLE
-        holder.post { syncLandDock() }
+        if (overlayLookWanted() != IslandPresentation.Look.TOP) holder.visibility = View.INVISIBLE
+        holder.post { applyOverlayLook() }
         // It may already be showing (Gilbert, music…): make sure it takes taps over other apps right away.
         holder.post { syncOverlayTouch() }
     }
@@ -1745,6 +1747,14 @@ class MainActivity : Activity() {
      */
     /** The whole screen as it is right now (wider when turned sideways), in px. */
     private fun screenNow(): Pair<Int, Int> {
+        // The display itself, as it is right now (follows the app in front, both landscape directions).
+        runCatching {
+            val d = applicationContext.getSystemService(android.hardware.display.DisplayManager::class.java)
+                .getDisplay(android.view.Display.DEFAULT_DISPLAY)
+            val pt = android.graphics.Point()
+            @Suppress("DEPRECATION") d.getRealSize(pt)
+            if (pt.x > 0 && pt.y > 0) return pt.x to pt.y
+        }
         val wm = getSystemService(android.view.WindowManager::class.java)
         if (Build.VERSION.SDK_INT >= 30) { val b = wm.maximumWindowMetrics.bounds; return b.width() to b.height() }
         val m = android.util.DisplayMetrics()
@@ -1791,11 +1801,13 @@ class MainActivity : Activity() {
         override fun onDisplayRemoved(displayId: Int) {}
         override fun onDisplayChanged(displayId: Int) {
             val now = isSideways()
-            if (now == wasSideways) return
+            val turned = now != wasSideways
             wasSideways = now
-            // Turned sideways: hide the top-centre pill at once (the dock takes over); upright: it returns.
-            if (now && settings.islandLandDock) overlayRoot?.visibility = View.INVISIBLE
-            root.post { positionOverlay(); if (overlayRoot != null) syncLandDock() }
+            // Turned sideways: the top-centre pill is suppressed at once, in the same frame (the dock takes over).
+            if (overlayRoot != null && overlayLookWanted() != IslandPresentation.Look.TOP) {
+                overlayIsland?.collapse(animate = false); overlayRoot?.visibility = View.INVISIBLE
+            }
+            root.post { if (turned) positionOverlay(); if (overlayRoot != null) applyOverlayLook() }
         }
     }
 
@@ -2134,27 +2146,45 @@ class MainActivity : Activity() {
     private var landDock: IslandDock? = null
     private var landDockLp: android.view.WindowManager.LayoutParams? = null
 
-    private fun landDockWanted(): Boolean {
-        val r = overlayRoot ?: return false
-        if (!r.isAttachedToWindow || overlayIsland == null) return false
-        if (!isSideways() || !settings.islandLandDock) return false
+    /** What the over-apps island should show right now (see [IslandPresentation]). */
+    private fun overlayLookWanted(): IslandPresentation.Look {
         val fg = GameState.foreground
-        return fg == null || fg !in settings.islandLandOptOut
+        return IslandPresentation.decide(vaultBlocksOverlay(), isSideways(), settings.islandLandDock,
+            fg != null && fg in settings.islandLandOptOut)
     }
 
-    /** The dock replaces the top-centre island while sideways (activity data stays in memory). */
-    private fun syncLandDock() {
-        val want = landDockWanted()
-        if (want) {
-            if (landDock == null && !attachLandDock()) { overlayRoot?.visibility = View.VISIBLE; syncOverlayTouch(); return }
-            overlayIsland?.collapse(animate = false)
-            overlayRoot?.visibility = View.INVISIBLE
+    private fun syncLandDock() = applyOverlayLook()
+
+    /**
+     * The ONLY place that sets the over-apps island's visibility and adds/removes the dock. Activity
+     * updates never call this, so a timer tick, music, steps or a notification can't change the surface.
+     */
+    private fun applyOverlayLook() {
+        val r = overlayRoot ?: return
+        if (vaultBlocksOverlay()) { runCatching { detachOverlayIsland() }; return }   // sealed: nothing, no previews
+        if (!r.isAttachedToWindow || overlayIsland == null) return
+        var look = overlayLookWanted()
+        if (look == IslandPresentation.Look.DOCK) look = IslandPresentation.afterAttach(look, landDock != null || attachLandDock())
+        if (look != IslandPresentation.Look.DOCK) detachLandDock()
+        if (look == IslandPresentation.Look.TOP) {
+            if (r.visibility != View.VISIBLE) {
+                // Upright again: the island fades/scales back in at its place (activity state kept in memory).
+                r.visibility = View.VISIBLE
+                if (Motion.scale > 0f) {
+                    r.alpha = 0f; r.scaleX = 0.92f; r.scaleY = 0.92f
+                    r.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((220 * Motion.scale).toLong())
+                        .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                } else { r.alpha = 1f; r.scaleX = 1f; r.scaleY = 1f }
+            }
+        } else {
+            if (r.visibility == View.VISIBLE) overlayIsland?.collapse(animate = false)
+            r.animate().cancel(); r.alpha = 1f; r.scaleX = 1f; r.scaleY = 1f
+            r.visibility = View.INVISIBLE
+        }
+        if (look == IslandPresentation.Look.DOCK) {
             landDock?.apply { showHandle = settings.islandLandHandle; peekMs = settings.islandLandPeekSec * 1000L
                 openMs = settings.islandLandOpenSec * 1000L; tapReveal = settings.islandLandTapReveal; refresh() }
             positionLandDock()
-        } else {
-            detachLandDock()
-            overlayRoot?.visibility = View.VISIBLE
         }
         syncOverlayTouch()
     }
@@ -2184,6 +2214,7 @@ class MainActivity : Activity() {
         val dock = IslandDock(this)
         dock.source = { overlayIsland?.liveList() ?: emptyList() }
         dock.haptics = { settings.haptics }
+        dock.screen = { screenNow() }
         val lp = android.view.WindowManager.LayoutParams(1, 1, type,
             android.view.WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 android.view.WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
@@ -2206,6 +2237,7 @@ class MainActivity : Activity() {
         if (runCatching { wm.addView(dock, lp) }.isFailure) return false
         landDock = dock; landDockLp = lp
         dock.refresh()
+        dock.arrive()
         return true
     }
 
