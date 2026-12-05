@@ -1675,11 +1675,16 @@ class SettingsActivity : Activity() {
             "Never during a phone call, and never while you're typing on the Vault screen.", s.vaultEnforce) { on ->
             vaultAuth("Change ODIN'S VAULT enforcement") { s.vaultEnforce = on }
         }
-        toggle(priv, "Pin While Sealed", "While the Vault code screen shows, Android's app pinning blocks swipe up, Recents and " +
-            "the notification shade. Android asks \"Pin app?\" each time (one tap). Android always keeps its own escape " +
+        toggle(priv, "Pin While Sealed", "Shows \"Pin this screen\" on the Vault code screen. Pinned, swipe up, Recents and " +
+            "the notification shade are blocked until the right Vault code. Android always keeps its own escape " +
             "(hold Back + Recents, or swipe up and hold) — turn on \"Ask for PIN before unpinning\" in Android's App pinning " +
             "settings so that escape goes to the phone's lock screen.", s.vaultPinGate) { on ->
             vaultAuth("Change ODIN'S VAULT pinning") { s.vaultPinGate = on }
+        }
+        toggle(priv, "Ask To Pin Automatically", "Off: pinning only happens when you tap \"Pin this screen\". On: the launcher " +
+            "asks once each time the Vault seals. Android shows its own \"Pin app?\" every time an app pins itself — apps " +
+            "can't skip it — so this is off by default. Lock Again If Left Sealed still protects either way.", s.vaultPinAuto) { on ->
+            vaultAuth("Change ODIN'S VAULT pinning") { s.vaultPinAuto = on }
         }
         button(priv, "Android App Pinning Settings…", 0xFF0A84FF.toInt()) {
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }

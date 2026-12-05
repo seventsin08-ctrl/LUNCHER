@@ -837,6 +837,14 @@ class Settings(ctx: Context) {
     var vaultPinGate: Boolean
         get() = p.getBoolean("v_pin_gate", true)
         set(v) = put("v_pin_gate", v)
+    /** Ask Android to pin by itself each time the Vault seals (off: only the gate's Pin button asks). */
+    var vaultPinAuto: Boolean
+        get() = p.getBoolean("v_pin_auto", false)
+        set(v) = put("v_pin_auto", v)
+    /** The seal (challenge id) the automatic pin request was last made for — never ask twice for one seal. */
+    var vaultPinAskedFor: String?
+        get() = p.getString("v_pin_for", null)
+        set(v) = put("v_pin_for", v ?: "")
 
     // ---------------- Dynamic Island › Landscape behaviour
     /** Over apps turned sideways: the island docks at the right edge as a small handle (swipe in to reveal). */

@@ -1989,6 +1989,7 @@ class MainActivity : Activity() {
         window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val g = VaultGateView(this, VaultGateView.Mode.GATE)
         g.onPassed = { passVaultGate() }
+        g.onPin = { pinVaultGate(manual = true) }
         findViewById<FrameLayout>(android.R.id.content).addView(g, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         vaultGateView = g
         g.isFocusableInTouchMode = true; g.requestFocus()
@@ -2000,16 +2001,26 @@ class MainActivity : Activity() {
 
     // ---------------- App pinning while sealed (Android's lock task: blocks swipe up, Recents and the shade)
 
-    /** Asked once per gate showing; Android shows its own "Pin app?" confirmation. */
+    // Android itself shows "Pin app?" every time a normal app pins itself (only a device-owner app can
+    // skip it). So the launcher asks automatically at most once per seal — and only if "Ask To Pin
+    // Automatically" is on; otherwise the gate's "Pin this screen" button asks when you want it.
     private var pinAsked = false
 
     private fun pinnedNow(): Boolean = runCatching {
         getSystemService(android.app.ActivityManager::class.java).lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
     }.getOrDefault(false)
 
-    private fun pinVaultGate() {
-        if (vaultGateView == null || pinAsked || !settings.vaultPinGate || !isActive || isFinishing) return
+    private fun pinVaultGate(manual: Boolean = false) {
+        if (vaultGateView == null || !settings.vaultPinGate || !isActive || isFinishing) return
         if (pinnedNow()) { pinAsked = true; return }
+        if (!manual) {
+            if (pinAsked || !settings.vaultPinAuto) return
+            // Wait until the gate is really in front: not behind the lock screen, window focused.
+            if (VaultSystem.keyguardLocked(this) || !hasWindowFocus()) return
+            val seal = VaultGate.pendingId(this) ?: return
+            if (settings.vaultPinAskedFor == seal) { pinAsked = true; return }   // already asked for this seal
+            settings.vaultPinAskedFor = seal
+        }
         pinAsked = true
         // Only while resumed and focused; Android refuses lock task from the background.
         runCatching { startLockTask() }
@@ -7455,6 +7466,8 @@ class MainActivity : Activity() {
         if (hasFocus) mainHandler.postDelayed({ runCatching { checkCopyAndGo() } }, 350)
         // Landscape page: the status/nav bars come back when something takes focus; hide them again.
         if (hasFocus && ::landscape.isInitialized && landscape.isShowing) landscape.hideBars()
+        // ODIN'S VAULT: the automatic pin request waits until the gate is focused and unlocked.
+        if (hasFocus && vaultGateView != null) root.post { pinVaultGate() }
     }
 
     private var recordingCallback: android.media.AudioManager.AudioRecordingCallback? = null

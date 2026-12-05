@@ -253,6 +253,8 @@ class VaultGateView(private val act: Activity, private val mode: Mode, private v
 
     var onPassed: () -> Unit = {}
     var onCancel: (() -> Unit)? = null
+    /** GATE only: "Pin this screen" (Android asks "Pin app?"). */
+    var onPin: (() -> Unit)? = null
 
     private val settings = Settings(act)
     private val orb = VaultOrbView(act).apply { animate = settings.vaultOrbAnim }
@@ -327,6 +329,7 @@ class VaultGateView(private val act: Activity, private val mode: Mode, private v
         col.addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(18) })
         col.addView(status, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(8) })
         if (mode == Mode.GATE && VaultGate.bioEnabled(act) && VaultGate.bioSupported(act)) links.addView(link("Use biometrics") { bio() })
+        if (mode == Mode.GATE && settings.vaultPinGate && !pinned()) links.addView(link("Pin this screen") { onPin?.invoke() })
         if (mode == Mode.GATE) links.addView(link("Forgot Vault code? Use recovery code") { recoveryMode = true; status.text = ""; build() })
         onCancel?.let { c -> links.addView(link("Cancel") { c() }) }
         col.addView(links, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(6) })
@@ -455,6 +458,10 @@ class VaultGateView(private val act: Activity, private val mode: Mode, private v
     }
 
     /** Fade in (≈220 ms; instant with reduced motion). */
+    private fun pinned(): Boolean = runCatching {
+        act.getSystemService(android.app.ActivityManager::class.java).lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
+    }.getOrDefault(false)
+
     fun appear() {
         orb.mode = VaultOrbView.Mode.FOCUS
         postDelayed({ if (orb.mode == VaultOrbView.Mode.FOCUS) orb.mode = VaultOrbView.Mode.REST }, 500)
