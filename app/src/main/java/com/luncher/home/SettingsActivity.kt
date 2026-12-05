@@ -46,7 +46,7 @@ class SettingsActivity : Activity() {
         Category("island", "Dynamic Island", 0xFF1C1C1E.toInt(), R.drawable.ic_set_island,
             listOf("DYNAMIC ISLAND", "LANDSCAPE BEHAVIOR", "ISLAND TOOLS", "SIDE ISLAND", "CHAT WINDOW", "ISLAND CONTENT", "ISLAND SERVICES")),
         Category("vault", "ODIN'S VAULT", 0xFF2C2C2E.toInt(), R.drawable.ic_cc_lock,
-            listOf("ODIN'S VAULT", "AUTOMATIC PROTECTION", "AUTHENTICATION", "PRIVACY & SUPPORT", "APPEARANCE ")),
+            listOf("ODIN'S VAULT", "REALMS", "AUTOMATIC PROTECTION", "AUTHENTICATION", "PRIVACY & SUPPORT", "APPEARANCE ")),
         Category("sidebar", "Sidebar", 0xFFFF9F0A.toInt(), R.drawable.ic_set_sidebar, listOf("SIDEBAR")),
         Category("motion", "Animations & Gestures", 0xFFFF375F.toInt(), R.drawable.ic_set_hand, listOf("ANIMATIONS", "GESTURES")),
         Category("sound", "Sounds & Haptics", 0xFFFF453A.toInt(), R.drawable.ic_cc_bell, listOf("SOUNDS")),
@@ -84,6 +84,8 @@ class SettingsActivity : Activity() {
     }
 
     private fun open(id: String?, forward: Boolean) {
+        // ODIN'S VAULT settings and the realm manager are the owner's: never opened from a secondary realm.
+        if (id == "vault" && !RealmStore.primaryActive(this)) return
         page = id
         build()
         scrollView.scrollTo(0, 0)
@@ -211,7 +213,14 @@ class SettingsActivity : Activity() {
             }, LinearLayout.LayoutParams(dp(16), dp(16)))
             list.addView(fin, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(22) })
         }
-        for (g in groups) {
+        if (!RealmStore.primaryActive(this)) {
+            val rc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+            info(rc, "You're in a realm. Its Home Screen, wallpaper, icons and hidden apps are its own; " +
+                "ODIN'S VAULT settings belong to Primary.")
+            button(rc, "Lock & Switch Realm", 0xFF0A84FF.toInt()) { lockAndSwitch() }
+            list.addView(rc, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(22) })
+        }
+        for (g in groups.map { gg -> gg.filter { it != "vault" || RealmStore.primaryActive(this) } }.filter { it.isNotEmpty() }) {
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
                 background = cardBg()
@@ -996,6 +1005,8 @@ class SettingsActivity : Activity() {
         // ---------------- ODIN'S VAULT (home-only inactivity lock; Android owns the lock and credentials)
         val vHead = section("ODIN'S VAULT")
         if (vHead.parent != null) buildVault(vHead)
+        val rHead = section("REALMS")
+        if (rHead.parent != null) buildRealms(rHead)
 
         // What may appear in the island
         val content = section("ISLAND CONTENT")
@@ -1230,7 +1241,13 @@ class SettingsActivity : Activity() {
                 .setTitle("Reset Apple Launcher?")
                 .setMessage("Everything goes back to the start. This can't be undone.")
                 .setPositiveButton("Reset") { _, _ ->
-                    getSharedPreferences("luncher", MODE_PRIVATE).edit().clear().commit()
+                    val lp = getSharedPreferences("luncher", MODE_PRIVATE)
+                    if (!RealmStore.primaryActive(this)) {
+                        // In a realm, Reset only resets this realm's Home Screen (Vault and shared data stay).
+                        val e = lp.edit(); for (k in lp.all.keys) if (Realms.isRealmKey(k)) e.remove(k)
+                        e.commit(); restartLauncher(); return@setPositiveButton
+                    }
+                    lp.edit().clear().commit()
                     java.io.File(filesDir, "restored").deleteRecursively()
                     restartLauncher()
                 }
@@ -1302,6 +1319,7 @@ class SettingsActivity : Activity() {
         }
         val uri = data?.data
         if (requestCode == REQ_THEME_IMG) { if (resultCode == RESULT_OK && uri != null) onThemeImage(uri); return }
+        if (requestCode == REQ_REALM_WALL) { if (resultCode == RESULT_OK && uri != null) onPrimaryWallpaper(uri); return }
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
             REQ_EXPORT -> {
@@ -2192,6 +2210,189 @@ class SettingsActivity : Activity() {
         }.start()
     }
 
+    // ================================================================ ODIN'S VAULT › Realms (owner only)
+
+    private fun lockAndSwitch() {
+        if (!s.vaultEnabled || !VaultGate.enrolled(this)) { toast("ODIN'S VAULT is off"); return }
+        VaultGate.arm(this)
+        startActivity(Intent(this, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        finish()
+    }
+
+    /** Every realm-management action needs a fresh Primary Vault code (Cancel or wrong code: nothing changes). */
+    private fun ownerAuth(title: String, apply: () -> Unit) {
+        if (!RealmStore.primaryActive(this) || !VaultGate.enrolled(this)) { toast("Only Primary can manage realms"); return }
+        VaultDialogs.check(this, title) { ok -> if (ok && VaultGate.ownerSession()) apply() else { toast("Not changed"); rebuild() } }
+    }
+
+    private fun dot(color: Int) = View(this).apply {
+        background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(color) }
+    }
+
+    private fun buildRealms(card: LinearLayout) {
+        val rec = VaultGate.record(this)
+        if (rec == null) { info(card, "Set up your Vault code first. Realms open with their own codes at the same Vault screen."); return }
+        val realms = RealmStore.list(this)
+        info(card, "One Vault screen, separate Home Screens. The code you type decides which realm opens — there's no " +
+            "chooser and no hint. Each realm has its own wallpaper, icons, layout, hidden apps and Simple Mode settings. " +
+            "Only Primary can manage realms or change ODIN'S VAULT.")
+        fun realmRow(name: String, sub: String, color: Int, onClick: (() -> Unit)?) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(16), dp(11), dp(16), dp(11)); minimumHeight = dp(52)
+                if (onClick != null) { isClickable = true; isFocusable = true; setOnClickListener { onClick() } }
+                contentDescription = "$name, $sub"
+            }
+            row.addView(dot(color), LinearLayout.LayoutParams(dp(14), dp(14)))
+            val t = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(14), 0, 0, 0) }
+            t.addView(title(name)); t.addView(subtitle(sub))
+            row.addView(t, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            if (onClick != null) row.addView(ImageView(this).apply { setImageResource(R.drawable.ic_set_chevron); setColorFilter(chevColor()); rotation = 180f },
+                LinearLayout.LayoutParams(dp(14), dp(14)))
+            addRow(card, row)
+        }
+        realmRow("Primary", "Active · your original Home Screen · owner" +
+            if (RealmStore.primaryHasWallpaper(this)) "" else " · no saved wallpaper", Realms.palette("brown").color, null)
+        for (r in realms) {
+            val sub = when {
+                RealmStore.needsNewCode(this, r.id) -> "Needs a new code (the Vault code type changed)"
+                !r.enabled -> "Off · its code doesn't open anything"
+                else -> "On · opens with its own code"
+            }
+            realmRow(r.name, sub, r.color) { realmActions(r) }
+        }
+        if (realms.size < Realms.MAX - 1) button(card, "Add Realm…", 0xFF0A84FF.toInt()) {
+            ownerAuth("Add a realm") { showCreateRealm(rec.kind) }
+        }
+        button(card, if (RealmStore.primaryHasWallpaper(this)) "Primary Wallpaper…" else "Save Primary Wallpaper…", 0xFF0A84FF.toInt()) {
+            ownerAuth("Choose Primary's wallpaper") {
+                val i = Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                runCatching { startActivityForResult(i, REQ_REALM_WALL) }
+            }
+        }
+        if (realms.isNotEmpty()) button(card, "Lock / Switch Now", 0xFF0A84FF.toInt()) { lockAndSwitch() }
+        info(card, "Recovery: your recovery code always opens Primary. If a realm's code is forgotten, Primary can give it " +
+            "a new one here and the realm keeps its layout. Removing a realm deletes only its Home Screen setup — apps are " +
+            "never uninstalled and Primary isn't touched.\n\nAndroid doesn't let apps read the current wallpaper, so save " +
+            "Primary's wallpaper here to get it back when you return to Primary.\n\nLimits: realms are launcher profiles, " +
+            "not Android users. Other apps, notifications, Android Settings, files and media are the same in every realm.")
+    }
+
+    private fun showCreateRealm(kind: VaultSecretKind) {
+        val taken = RealmStore.list(this).map { it.template }
+        val (sugName, sugPal) = Realms.suggestion(taken)
+        var pal = sugPal
+        var copy = false
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
+        val name = android.widget.EditText(this).apply { setText(sugName); setSelection(text.length); setTextColor(Color.WHITE)
+            isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(24)); hint = "Realm name" }
+        col.addView(name)
+        col.addView(subtitle("Colour").apply { setPadding(0, dp(12), 0, dp(6)) })
+        val chips = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+        fun paintChips() {
+            for (i in 0 until chips.childCount) {
+                val c = chips.getChildAt(i); val p = Realms.palettes[i]
+                (c.background as GradientDrawable).setStroke(dp(if (p.id == pal) 3 else 1), if (p.id == pal) Color.WHITE else 0x55FFFFFF)
+            }
+        }
+        for (p in Realms.palettes) chips.addView(View(this).apply {
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(p.color) }
+            contentDescription = p.label
+            setOnClickListener { pal = p.id; paintChips() }
+        }, LinearLayout.LayoutParams(dp(44), dp(44)).apply { marginEnd = dp(12) })
+        paintChips()
+        col.addView(chips)
+        col.addView(subtitle("Start from").apply { setPadding(0, dp(12), 0, dp(6)) })
+        val rg = android.widget.RadioGroup(this)
+        val blank = android.widget.RadioButton(this).apply { text = "Blank Home Screen (Simple Mode)"; setTextColor(Color.WHITE); id = View.generateViewId() }
+        val cp = android.widget.RadioButton(this).apply { text = "Copy Primary's look (no apps, widgets or notes)"; setTextColor(Color.WHITE); id = View.generateViewId() }
+        rg.addView(blank); rg.addView(cp); rg.check(blank.id)
+        rg.setOnCheckedChangeListener { _, id -> copy = id == cp.id }
+        col.addView(rg)
+        android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+            .setTitle("New Realm").setView(col)
+            .setPositiveButton("Next") { _, _ ->
+                val n = name.text.toString().trim()
+                Realms.validName(n)?.let { toast(it); return@setPositiveButton }
+                VaultDialogs.newRealmCode(this, kind, n) { bytes ->
+                    if (bytes == null) { toast("No realm was added"); return@newRealmCode }
+                    toast("Securing “$n”…")
+                    val (w, h) = screenSize()
+                    RealmStore.create(this, n, pal, copy, kind, bytes, w, h) { err ->
+                        if (err != null) toast(err) else toast("“$n” is ready. Lock and enter its code to open and arrange it.")
+                        rebuild()
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun realmActions(r: Realms.Realm) {
+        val rec = VaultGate.record(this) ?: return
+        val acts = ArrayList<Pair<String, () -> Unit>>()
+        acts += "Rename…" to {
+            val input = android.widget.EditText(this).apply { setText(r.name); setSelection(text.length); setTextColor(Color.WHITE)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(24)); isSingleLine = true }
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle("Rename Realm").setView(input)
+                .setPositiveButton("Save") { _, _ ->
+                    val n = input.text.toString()
+                    Realms.validName(n)?.let { toast(it); return@setPositiveButton }
+                    ownerAuth("Rename ${r.name}") { RealmStore.update(this, r.id, name = n); rebuild() }
+                }.setNegativeButton("Cancel", null).show()
+        }
+        acts += "Colour…" to {
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle("Colour")
+                .setItems(Realms.palettes.map { it.label }.toTypedArray()) { _, i ->
+                    ownerAuth("Change ${r.name}") { RealmStore.update(this, r.id, color = Realms.palettes[i].color); rebuild() }
+                }.setNegativeButton("Cancel", null).show()
+        }
+        acts += "Change Code…" to {
+            ownerAuth("Change ${r.name}'s code") {
+                VaultDialogs.newRealmCode(this, rec.kind, r.name) { bytes ->
+                    if (bytes == null) { toast("Not changed"); return@newRealmCode }
+                    toast("Securing…")
+                    RealmStore.setCode(this, r.id, rec.kind, bytes) { err -> toast(err ?: "New code saved for “${r.name}”"); rebuild() }
+                }
+            }
+        }
+        acts += (if (r.enabled) "Turn Off" else "Turn On") to {
+            ownerAuth(if (r.enabled) "Turn off ${r.name}" else "Turn on ${r.name}") { RealmStore.update(this, r.id, enabled = !r.enabled); rebuild() }
+        }
+        acts += "Remove…" to {
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+                .setTitle("Remove “${r.name}”?")
+                .setMessage("Deletes ${r.name}'s code, layout, wallpaper and themes. Apps are not uninstalled and Primary isn't " +
+                    "changed. This can't be undone.")
+                .setPositiveButton("Remove ${r.name}") { _, _ ->
+                    ownerAuth("Remove ${r.name}") {
+                        toast(if (RealmStore.remove(this, r.id)) "“${r.name}” removed" else "Couldn't remove. Nothing was changed."); rebuild()
+                    }
+                }.setNegativeButton("Cancel", null).show()
+        }
+        android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle(r.name)
+            .setMessage("To arrange ${r.name}'s Home Screen, lock and enter its code.")
+            .setItems(acts.map { it.first }.toTypedArray()) { _, i -> acts[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun onPrimaryWallpaper(uri: android.net.Uri) {
+        Thread {
+            val bmp = runCatching {
+                val (w, h) = screenSize()
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+                var sample = 1
+                while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
+                contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+            }.getOrNull()
+            val ok = bmp != null && VaultGate.ownerSession() && RealmStore.setPrimaryWallpaper(this, bmp)
+            runOnUiThread { toast(if (ok) "Primary's wallpaper saved" else "Couldn't use that image"); rebuild() }
+        }.start()
+    }
+
     // ================================================================ permission checks
 
     private fun hasNotificationAccess(): Boolean =
@@ -2212,6 +2413,7 @@ class SettingsActivity : Activity() {
         const val REQ_SETUP = 5105
         const val REQ_IMPORT = 5103
         const val REQ_THEME_IMG = 5140
+        const val REQ_REALM_WALL = 5141
         const val REQ_BRAIN = 5121
         const val REQ_VAULT_ADMIN = 5130
         const val REQ_VAULT_LOCKSET = 5131

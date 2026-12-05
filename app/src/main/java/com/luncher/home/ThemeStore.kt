@@ -108,7 +108,8 @@ object ThemeStore {
 
     // ------------------------------------------------------------------ storage
 
-    private fun dir(ctx: Context) = File(ctx.filesDir, "themes").apply { mkdirs() }
+    /** Each realm keeps its own themes (Primary: the original folder). */
+    private fun dir(ctx: Context) = RealmStore.themesDir(ctx)
     fun mediaDir(ctx: Context) = File(dir(ctx), "media").apply { mkdirs() }
     private fun file(ctx: Context, id: String) = File(dir(ctx), "$id.json")
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -235,6 +236,8 @@ object ThemeStore {
 
     /** A widget from another app is still used by some saved theme: don't release it. */
     fun widgetReferenced(ctx: Context, appWidgetId: Int): Boolean {
+        // Another realm may place this widget; its layout is sealed, so keep every widget while realms exist.
+        if (RealmStore.hasSecondary(ctx)) return true
         val key = "appwidget_$appWidgetId"
         return all(ctx).any { t -> (t.values["additional_widgets"] as? String)?.contains(key) == true }
     }
@@ -264,7 +267,7 @@ object ThemeStore {
 
     fun defaultHasWallpaper(ctx: Context) = load(ctx, DEFAULT_ID)?.wallpaper != null
 
-    private fun setSystemWallpaper(ctx: Context, f: File) {
+    fun setSystemWallpaper(ctx: Context, f: File) {
         runCatching {
             val bmp = android.graphics.BitmapFactory.decodeFile(f.path) ?: return
             android.app.WallpaperManager.getInstance(ctx).setBitmap(bmp, null, true, android.app.WallpaperManager.FLAG_SYSTEM)

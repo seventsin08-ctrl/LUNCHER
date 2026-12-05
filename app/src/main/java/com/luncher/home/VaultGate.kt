@@ -37,6 +37,14 @@ object VaultGate {
     private val worker = Executors.newSingleThreadExecutor { r -> Thread(r, "odin-vault-kdf").apply { priority = Thread.NORM_PRIORITY } }
 
     @Volatile private var verified = false
+    /** Which realm the live session opened (Realms.PRIMARY unless a secondary realm's code matched). */
+    @Volatile var realm: String = Realms.PRIMARY; private set
+    /** Owner authority: a verified session of the Primary realm. Realm and Vault management require it. */
+    fun ownerSession() = verified && realm == Realms.PRIMARY
+    /** KDF work for realm management, on the same single Vault worker (never the main thread). */
+    fun background(task: () -> Unit) { worker.execute { runCatching(task) } }
+    /** Why the last saveCredential failed (shown to the owner), null = generic. */
+    var lastSaveError: String? = null; private set
     /** The Vault data key, held only while verified (for Vault-private data). */
     private var dek: ByteArray? = null
     /** Listeners (home, settings) that must react when the gate becomes required or is passed. */
@@ -185,16 +193,19 @@ object VaultGate {
     }
 
     /** Correct secret / recovery / biometric for the challenge [shownFor]: consume atomically, then verified. */
-    @Synchronized private fun pass(ctx: Context, key: ByteArray, shownFor: String?): Boolean {
+    @Synchronized private fun pass(ctx: Context, key: ByteArray, shownFor: String?, realmId: String = Realms.PRIMARY): Result {
         val p = prefs(ctx)
-        if (!VaultGateRules.canConsume(p.getString("pend_id", null), shownFor)) { key.fill(0); return false }
+        if (!VaultGateRules.canConsume(p.getString("pend_id", null), shownFor)) { key.fill(0); return Result.Stale }
+        // Realms: the matched realm becomes the live one BEFORE anything is revealed (nothing of the old realm shows).
+        if (!RealmStore.switchTo(ctx, realmId)) { key.fill(0); return Result.Unavailable }
         val ok = p.edit().remove("pend_id").remove("pend_ver").remove("pend_prov").commit()
-        if (!ok) { key.fill(0); return false }
+        if (!ok) { key.fill(0); return Result.Stale }
         resetThrottle(ctx)
         dek?.fill(0); dek = key
+        realm = realmId
         verified = true
         fire()
-        return true
+        return Result.Ok
     }
 
     // ------------------------------------------------------------------ throttling (persisted)
@@ -232,17 +243,53 @@ object VaultGate {
      * Checks a Vault secret (canonical bytes; they are zeroed here) off the main thread.
      * [consume] = this is the gate (pass the challenge); false = a sensitive-change re-check only.
      */
-    fun verifySecret(ctx: Context, secret: ByteArray, shownFor: String?, consume: Boolean, done: (Result) -> Unit) =
+    fun verifySecret(ctx: Context, secret: ByteArray, shownFor: String?, consume: Boolean, done: (Result) -> Unit) {
+        val app = ctx.applicationContext
+        if (consume) {
+            // The gate: try every realm's record (no early exit), route to the single match.
+            val cands = RealmStore.candidates(app)
+            if (cands.size > 1) { verifyRouted(app, cands, secret, shownFor, done); return }
+        } else if (!RealmStore.primaryActive(app)) {
+            // A re-check inside a secondary realm checks that realm's own code (never grants owner authority).
+            val id = RealmStore.activeId(app)
+            val rec = RealmStore.record(app, id) ?: run { secret.fill(0); done(Result.Unavailable); return }
+            verifyWith(app, shownFor, false, done, rec) { r -> r.verify(secret).also { secret.fill(0) } }
+            return
+        }
         verifyWith(ctx, shownFor, consume, done) { r -> r.verify(secret).also { secret.fill(0) } }
+    }
 
+    /** Recovery code: Primary's only (it opens Primary). */
     fun verifyRecoveryCode(ctx: Context, canonical: ByteArray, shownFor: String?, done: (Result) -> Unit) =
         verifyWith(ctx, shownFor, true, done) { r -> r.verifyRecovery(canonical).also { canonical.fill(0) } }
 
-    private fun verifyWith(ctx: Context, shownFor: String?, consume: Boolean, done: (Result) -> Unit, check: (VaultRecord) -> ByteArray?) {
+    private fun verifyRouted(app: Context, cands: List<Pair<String, VaultRecord>>, secret: ByteArray, shownFor: String?, done: (Result) -> Unit) {
+        val left = cooldownLeftMs(app)
+        if (left > 0) { secret.fill(0); done(Result.Cooldown(left)); return }
+        worker.execute {
+            val hits = ArrayList<Pair<String, ByteArray>>()
+            for ((id, rec) in cands) runCatching { rec.verify(secret) }.getOrNull()?.let { hits += id to it }
+            secret.fill(0)
+            val chosen = Realms.route(hits.map { it.first })
+            val key = hits.firstOrNull { it.first == chosen }?.second
+            for ((_, k) in hits) if (k !== key) k.fill(0)
+            main.post {
+                if (chosen == null || key == null) {
+                    val t = VaultThrottle.onFailure(throttle(app), SystemClock.elapsedRealtime(), boot(app))
+                    saveThrottle(app, t)
+                    val cd = VaultThrottle.remainingMs(t, SystemClock.elapsedRealtime())
+                    done(if (cd > 0) Result.Cooldown(cd) else Result.Wrong)
+                } else done(pass(app, key, shownFor, chosen))
+            }
+        }
+    }
+
+    private fun verifyWith(ctx: Context, shownFor: String?, consume: Boolean, done: (Result) -> Unit,
+                           only: VaultRecord? = null, check: (VaultRecord) -> ByteArray?) {
         val app = ctx.applicationContext
         val left = cooldownLeftMs(app)
         if (left > 0) { done(Result.Cooldown(left)); return }
-        val rec = record(app) ?: run { done(Result.Unavailable); return }
+        val rec = only ?: record(app) ?: run { done(Result.Unavailable); return }
         worker.execute {
             val key = runCatching { check(rec) }.getOrNull()
             main.post {
@@ -255,7 +302,7 @@ object VaultGate {
                     resetThrottle(app)
                     dek?.fill(0); dek = key
                     done(Result.Ok)
-                } else done(if (pass(app, key, shownFor)) Result.Ok else Result.Stale)
+                } else done(pass(app, key, shownFor))
             }
         }
     }
@@ -273,9 +320,17 @@ object VaultGate {
     fun saveCredential(ctx: Context, kind: VaultSecretKind, secret: ByteArray, done: (ok: Boolean, recoveryCode: String?) -> Unit) {
         val app = ctx.applicationContext
         val old = record(app)
+        lastSaveError = null
+        if (old != null && (!ownerSession() || !RealmStore.primaryActive(app))) { secret.fill(0); done(false, null); return }   // owner only
         val oldKey = dataKey()
         if (old != null && oldKey == null) { secret.fill(0); done(false, null); return }   // change requires verification
         worker.execute {
+            // Realms: the Vault code can't be the same as a realm's code (which one is never said).
+            if (RealmStore.hasSecondary(app) && RealmStore.inUseBlocking(app, secret, Realms.PRIMARY)) {
+                secret.fill(0); oldKey?.fill(0)
+                main.post { lastSaveError = "That code can't be used. Choose a different one."; done(false, null) }
+                return@execute
+            }
             val code = if (old == null) VaultRecovery.generate() else null
             val result = runCatching {
                 VaultRecord.create(kind, secret, code?.let { VaultRecovery.canonical(it) }, old, oldKey, (old?.credVersion ?: 0) + 1)
@@ -283,7 +338,7 @@ object VaultGate {
             secret.fill(0)
             main.post {
                 if (result == null || !writeRecord(app, result.first)) { done(false, null); return@post }
-                if (old == null) { dek?.fill(0); dek = result.second; verified = true; resetThrottle(app) }
+                if (old == null) { dek?.fill(0); dek = result.second; realm = Realms.PRIMARY; verified = true; resetThrottle(app) }
                 else { result.second.fill(0); revoke() }
                 fire()
                 done(true, code)
@@ -295,6 +350,7 @@ object VaultGate {
     fun newRecoveryCode(ctx: Context, done: (String?) -> Unit) {
         val app = ctx.applicationContext
         val r = record(app) ?: run { done(null); return }
+        if (!ownerSession()) { done(null); return }
         val key = dataKey() ?: run { done(null); return }
         worker.execute {
             val code = VaultRecovery.generate()
@@ -363,6 +419,7 @@ object VaultGate {
 
     /** Bind strong biometrics (only right after the Vault secret was verified: needs the data key). */
     fun bioEnable(act: Activity, done: (ok: Boolean, why: String?) -> Unit) {
+        if (!ownerSession()) { done(false, "Only Primary can turn on biometrics"); return }
         val key = dataKey() ?: run { done(false, "Enter your Vault code first"); return }
         if (!bioSupported(act)) { key.fill(0); done(false, "No strong biometric is set up on this phone"); return }
         val cipher = runCatching { Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, newBioKey()) } }
@@ -400,7 +457,8 @@ object VaultGate {
             if (c == null) { done(null, why); return@prompt }
             val key = runCatching { c.doFinal(Base64.getDecoder().decode(ct)) }.getOrNull()
             if (key == null || !VaultKdf.same(VaultKdf.sha256(key), rec.dekHash)) { key?.fill(0); done(null, "Biometric check failed"); return@prompt }
-            done(if (pass(act, key, shownFor)) Result.Ok else Result.Stale, null)
+            // Biometrics are bound to Primary only (never guessed from the fingerprint/face).
+            done(pass(act, key, shownFor, Realms.PRIMARY), null)
         }
     }
 

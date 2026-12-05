@@ -2051,6 +2051,16 @@ class MainActivity : Activity() {
             // Never reveal on anything but a verified session (e.g. re-locked meanwhile): fresh gate.
             (g.parent as? android.view.ViewGroup)?.removeView(g); vaultGateView = null; showVaultGate(); return
         }
+        if (RealmStore.consumeRebuild()) {
+            // ODIN'S VAULT Realms: another realm opened. Home is rebuilt from that realm's values while the
+            // gate still covers everything, so nothing of the previous realm is ever shown.
+            vaultGateView = null
+            VaultGate.gateInFront = false
+            unpinVaultGate()
+            vault?.verifiedNow()
+            recreate()
+            return
+        }
         vaultGateView = null
         VaultGate.gateInFront = false
         unpinVaultGate()

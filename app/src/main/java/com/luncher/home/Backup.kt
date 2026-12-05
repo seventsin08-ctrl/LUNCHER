@@ -19,7 +19,7 @@ object Backup {
     private const val PREFS = "luncher"
     /** Temporary state that shouldn't move to another phone. */
     private val skip = setOf("clip_stamp", "timer_end", "timer_total", "s_version", "asked_bt_permission",
-        "hello_done", "hello_seen_version", "seen_launcher_version", "hello_force")
+        "hello_done", "hello_seen_version", "seen_launcher_version", "hello_force", Realms.ACTIVE_KEY)
 
     class Result(val ok: Boolean, val message: String)
 
@@ -71,6 +71,8 @@ object Backup {
     }.getOrElse { Result(false, "Export failed: ${it.message ?: it.javaClass.simpleName}") }
 
     fun import(ctx: Context, input: Uri): Result = runCatching {
+        // A restore replaces every launcher setting (ODIN'S VAULT's included): the owner's realm only.
+        if (!RealmStore.primaryActive(ctx)) return Result(false, "Only Primary can restore a backup")
         var settings: JSONObject? = null
         var media = JSONObject()
         val files = HashMap<String, ByteArray>()

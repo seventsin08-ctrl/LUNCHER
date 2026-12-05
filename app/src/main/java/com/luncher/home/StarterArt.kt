@@ -22,8 +22,9 @@ object StarterArt {
         else -> Palette(0xFF1C1C1E.toInt(), 0xFF0A0A0B.toInt(), 0xFF202022.toInt(), 0xFFE8E8EC.toInt(), 0x44FFFFFF)
     }
 
-    fun draw(template: String, w: Int, h: Int, seed: Long = 7L): Bitmap {
-        val p = palette(template)
+    fun draw(template: String, w: Int, h: Int, seed: Long = 7L): Bitmap = draw(palette(template), w, h, seed)
+
+    fun draw(p: Palette, w: Int, h: Int, seed: Long = 7L): Bitmap {
         val bmp = Bitmap.createBitmap(w.coerceAtLeast(64), h.coerceAtLeast(64), Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val W = bmp.width.toFloat(); val H = bmp.height.toFloat()

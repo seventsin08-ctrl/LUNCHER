@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 /** All user-tweakable launcher settings, stored in SharedPreferences. */
 class Settings(ctx: Context) {
     private val p: SharedPreferences = ctx.getSharedPreferences("luncher", Context.MODE_PRIVATE)
+    private val app: Context = ctx.applicationContext ?: ctx
 
     /** Bumped on every change so the home screen knows to refresh. */
     val version: Int get() = p.getInt("s_version", 0)
@@ -727,8 +728,7 @@ class Settings(ctx: Context) {
 
     // ---- Simple Mode: one switch that turns off all the extras and brings them back as they were.
     // The Dynamic Island stays in Simple Mode; iPhone Duo (landscape) and StandBy go off with the rest.
-    private val simpleKeys = listOf("s_island_face", "s_gil_talk",
-        "s_sidebar", "s_side_hud", "s_side_msgs", "s_side_rest", "s_headset_popup", "s_ios_landscape", "s_ios_standby")
+    private val simpleKeys = Realms.simpleKeys
     /** On = the normal Home Screen with just the Dynamic Island: no iPhone Duo, Sidebar, Side Island,
      *  Gilbert or pop-ups. Turning it off restores each of those exactly as you had it. */
     var simpleMode: Boolean
@@ -957,6 +957,8 @@ class Settings(ctx: Context) {
         set(v) { p.edit().putString("s_my_controls", v).apply() }
 
     private fun put(k: String, v: Any) {
+        // ODIN'S VAULT settings belong to the owner: a secondary realm can never change them (data layer, not just UI).
+        if (k.startsWith("v_") && k != "v_pin_for" && !RealmStore.ownerMayManage(app)) return
         val e = p.edit()
         when (v) {
             is String -> e.putString(k, v)

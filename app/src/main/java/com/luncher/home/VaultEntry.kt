@@ -505,6 +505,72 @@ object VaultDialogs {
     }
 
     /**
+     * Realms: ask for a new realm code of [kind] (enter + confirm, same rules as the Vault code) and hand the
+     * canonical bytes to [done] (null = cancelled). Nothing is stored here; the caller zeroes the bytes.
+     */
+    fun newRealmCode(act: Activity, kind: VaultSecretKind, realmName: String, done: (ByteArray?) -> Unit) {
+        val d = secureDialog(act)
+        var finished = false
+        fun finish(b: ByteArray?) { if (finished) { b?.fill(0); return }; finished = true; d.dismiss(); done(b) }
+        val root = FrameLayout(act).apply { setBackgroundColor(0xFF050506.toInt()) }
+        val sv = ScrollView(act).apply { isFillViewport = true }
+        val col = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(act.dpx(24), act.dpx(48), act.dpx(24), act.dpx(24)) }
+        sv.addView(col); root.addView(sv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        fun header(t: String, sub: String) {
+            col.removeAllViews()
+            col.addView(TextView(act).apply { text = "ODIN'S VAULT · REALM CODE"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.2f })
+            col.addView(TextView(act).apply { text = t; setTextColor(Color.WHITE); textSize = 26f; gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) },
+                LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = act.dpx(20) })
+            col.addView(TextView(act).apply { text = sub; setTextColor(0x99FFFFFF.toInt()); textSize = 14f; gravity = Gravity.CENTER },
+                LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(8) })
+        }
+        fun cancelLink() = TextView(act).apply {
+            text = "Cancel"; setTextColor(0x99FFFFFF.toInt()); textSize = 15f; gravity = Gravity.CENTER; minHeight = act.dpx(48)
+            setOnClickListener { finish(null) }
+        }.also { col.addView(it, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(8) }) }
+        lateinit var enter: () -> Unit
+        fun confirm(first: ByteArray) {
+            header("Confirm", "Enter the same ${kind.label.lowercase()} again.")
+            val e = VaultEntryView(act, kind)
+            col.addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(20) })
+            cancelLink()
+            e.onSubmit = { b, _ ->
+                val same = VaultKdf.same(b, first)
+                b.fill(0)
+                if (same) finish(first) else {
+                    first.fill(0); e.shake()
+                    android.widget.Toast.makeText(act, "Those didn't match — start again", android.widget.Toast.LENGTH_SHORT).show()
+                    e.postDelayed({ enter() }, 400)
+                }
+            }
+            e.focusInput()
+        }
+        enter = {
+            header("Code for “$realmName”", "Typing this code at the Vault screen opens $realmName. It must be different from " +
+                "every other realm's code and from your phone's screen lock.")
+            val st = TextView(act).apply { setTextColor(0xFFFF9F0A.toInt()); textSize = 13f; gravity = Gravity.CENTER }
+            val e = VaultEntryView(act, kind)
+            col.addView(e, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(20) })
+            col.addView(st, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = act.dpx(8) })
+            cancelLink()
+            e.onSubmit = { b, raw ->
+                val problem = when (kind) {
+                    VaultSecretKind.PIN -> VaultPolicy.checkPin(raw as String)
+                    VaultSecretKind.PASSPHRASE -> VaultPolicy.checkPassphrase(raw as String)
+                    VaultSecretKind.PATTERN -> @Suppress("UNCHECKED_CAST") VaultPolicy.checkPattern(raw as List<Int>)
+                }
+                if (problem != null) { b.fill(0); st.text = problem; e.shake() } else confirm(b)
+            }
+            e.focusInput()
+        }
+        enter()
+        d.setOnCancelListener { finish(null) }
+        d.setContentView(root); d.show()
+    }
+
+    /**
      * Create the Vault code (first time) or a new one (the caller has just verified the old one).
      * Choose kind → enter → confirm → (first time) show the recovery code once. Cancel changes nothing.
      */
@@ -570,7 +636,7 @@ object VaultDialogs {
                     e.isEnabled = false
                     st.setTextColor(0x99FFFFFF.toInt()); st.text = "Securing…"
                     VaultGate.saveCredential(act, kind, firstBytes) { ok, code ->
-                        if (!ok) { st.setTextColor(0xFFFF453A.toInt()); st.text = "Couldn't save. Nothing was changed."; e.isEnabled = true; return@saveCredential }
+                        if (!ok) { st.setTextColor(0xFFFF453A.toInt()); st.text = VaultGate.lastSaveError ?: "Couldn't save. Nothing was changed."; e.isEnabled = true; return@saveCredential }
                         if (code != null) showRecovery(code) else finish(true)
                     }
                 }

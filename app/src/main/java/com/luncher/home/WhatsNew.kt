@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        261 to listOf(
+            "ODIN'S VAULT Realms (Settings › ODIN'S VAULT › Realms): up to three extra Home Screens, each opened by its own code at the same Vault screen — no chooser, no hints. Each realm has its own wallpaper, icons, layout, hidden apps and Simple Mode. Only Primary can add, rename, recolour, re-code, turn off or remove realms, and only Primary can change ODIN'S VAULT. Your current setup is Primary and is unchanged",
+            "Realm codes are stored like your Vault code (Argon2id, never in plain text). Inactive realms are encrypted with an Android Keystore key. A realm can't restore backups or reset anything outside itself"
+        ),
         260 to listOf(
             "Settings: the Themes row now shows on the main Settings page (above Appearance). In 259 it was built but left off the list, so it could not be opened"
         ),
