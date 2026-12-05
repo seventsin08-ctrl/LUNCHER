@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        260 to listOf(
+            "Settings: the Themes row now shows on the main Settings page (above Appearance). In 259 it was built but left off the list, so it could not be opened"
+        ),
         259 to listOf(
             "Themes (Settings › Themes): your current setup is kept as a read-only “Default” plus an editable “My Setup”. New Theme starts a clean look with original Black or Burgundy artwork (or your own image), Duplicate copies what you have, and Restore Default brings everything back. Reminders, timers and ODIN'S VAULT never change with a theme",
             "Reminders: one clear sheet — dimmed Home Screen, big title, open count, 48 dp rows, a Completed section and Undo. New Reminder opens a composer: press Enter to add one and keep typing, or paste several lines to add them all at once"

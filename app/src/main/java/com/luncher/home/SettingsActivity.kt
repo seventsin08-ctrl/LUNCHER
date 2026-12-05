@@ -58,7 +58,7 @@ class SettingsActivity : Activity() {
             listOf("ALL IPHONE FEATURES", "LOOK & MOTION", "HOME SCREEN · ICONS", "WIDGETS", "ISLAND · NOTIFICATIONS · CONTROL CENTRE", "SEARCH · FOCUS · EXTRAS")),
         Category("general", "General", 0xFF8E8E93.toInt(), R.drawable.ic_set_gear, listOf("GENERAL", "RESET"))
     )
-    private val groups = listOf(listOf("setup"), listOf("vault"), listOf("ios"), listOf("look", "home", "island", "gilbert", "sidebar"), listOf("motion", "sound", "phone"), listOf("backup", "general"))
+    private val groups = listOf(listOf("setup"), listOf("vault"), listOf("ios"), listOf("themes", "look", "home", "island", "gilbert", "sidebar"), listOf("motion", "sound", "phone"), listOf("backup", "general"))
     /** null = the Settings home page. */
     private var page: String? = null
     private lateinit var scrollView: ScrollView
