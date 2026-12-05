@@ -21,6 +21,9 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        255 to listOf(
+            "ODIN'S VAULT › Pin While Sealed (on by default): while the Vault code screen shows, Android's app pinning blocks swipe up, Recents and the notification shade. Android asks \"Pin app?\" once each time; the launcher unpins itself after the right Vault code"
+        ),
         254 to listOf(
             "ODIN'S VAULT now has two independent layers: after the phone's own unlock, Apple Launcher asks for your separate Vault code (passcode, passphrase or pattern) before Home appears. Knowing the phone's PIN isn't enough",
             "Set up the Vault code in Settings › ODIN'S VAULT. You get a one-time recovery code; wrong tries pause for 30 s, then longer (up to 15 min) — never a wipe",

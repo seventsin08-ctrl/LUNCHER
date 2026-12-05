@@ -1670,6 +1670,15 @@ class SettingsActivity : Activity() {
         if (ready.lockAuthorized) button(priv, "Remove Lock Permission", 0xFFFF453A.toInt()) {
             vaultAuth("Remove ODIN'S VAULT lock permission") { VaultSystem.removeLockPermission(this) }
         } else button(priv, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
+        toggle(priv, "Pin While Sealed", "While the Vault code screen shows, Android's app pinning blocks swipe up, Recents and " +
+            "the notification shade. Android asks \"Pin app?\" each time (one tap). Android always keeps its own escape " +
+            "(hold Back + Recents, or swipe up and hold) — turn on \"Ask for PIN before unpinning\" in Android's App pinning " +
+            "settings so that escape goes to the phone's lock screen.", s.vaultPinGate) { on ->
+            vaultAuth("Change ODIN'S VAULT pinning") { s.vaultPinGate = on }
+        }
+        button(priv, "Android App Pinning Settings…", 0xFF0A84FF.toInt()) {
+            runCatching { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
+        }
         if (rs == VaultRecordState.OK) button(priv, "Test Vault Code", 0xFF0A84FF.toInt()) { VaultDialogs.test(this) }
         button(priv, "Lock Now", 0xFFFF9F0A.toInt()) {
             android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)

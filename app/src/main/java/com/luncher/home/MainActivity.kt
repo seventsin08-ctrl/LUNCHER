@@ -802,6 +802,8 @@ class MainActivity : Activity() {
         if (content.alpha < 1f && !switcher.isShowing) restoreHome(animated = true)
         // ODIN'S VAULT: the Home Screen is in front — recheck Android's state, then watch afresh.
         vault?.homeShown()
+        // The gate may have been raised while Home was in the background: pin once it's in front.
+        if (vaultGateView != null) root.post { pinVaultGate() }
     }
 
     override fun onPause() {
@@ -1989,6 +1991,29 @@ class MainActivity : Activity() {
         vaultGateView = g
         g.isFocusableInTouchMode = true; g.requestFocus()
         g.appear()
+        pinAsked = false
+        pinVaultGate()
+    }
+
+    // ---------------- App pinning while sealed (Android's lock task: blocks swipe up, Recents and the shade)
+
+    /** Asked once per gate showing; Android shows its own "Pin app?" confirmation. */
+    private var pinAsked = false
+
+    private fun pinnedNow(): Boolean = runCatching {
+        getSystemService(android.app.ActivityManager::class.java).lockTaskModeState != android.app.ActivityManager.LOCK_TASK_MODE_NONE
+    }.getOrDefault(false)
+
+    private fun pinVaultGate() {
+        if (vaultGateView == null || pinAsked || !settings.vaultPinGate || !isActive || isFinishing) return
+        if (pinnedNow()) { pinAsked = true; return }
+        pinAsked = true
+        // Only while resumed and focused; Android refuses lock task from the background.
+        runCatching { startLockTask() }
+    }
+
+    private fun unpinVaultGate() {
+        if (pinnedNow()) runCatching { stopLockTask() }
     }
 
     /** Only after VaultGate reports a verified session: gate fades out, Home fades in (≈220 ms). */
@@ -1999,6 +2024,7 @@ class MainActivity : Activity() {
             (g.parent as? android.view.ViewGroup)?.removeView(g); vaultGateView = null; showVaultGate(); return
         }
         vaultGateView = null
+        unpinVaultGate()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         content.animate().cancel(); content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f
         root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO

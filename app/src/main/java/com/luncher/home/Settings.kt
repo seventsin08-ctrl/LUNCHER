@@ -829,6 +829,11 @@ class Settings(ctx: Context) {
         get() = p.getBoolean("v_haptics", true)
         set(v) = put("v_haptics", v)
 
+    /** Pin the launcher (Android app pinning) while the Vault code screen shows: no swipe up, Recents or shade. */
+    var vaultPinGate: Boolean
+        get() = p.getBoolean("v_pin_gate", true)
+        set(v) = put("v_pin_gate", v)
+
     // ---------------- Dynamic Island › Landscape behaviour
     /** Over apps turned sideways: the island docks at the right edge as a small handle (swipe in to reveal). */
     var islandLandDock: Boolean
