@@ -86,6 +86,17 @@ object Realms {
         return v
     }
 
+    /** How a new realm starts. */
+    enum class Start { LAYOUT, LOOK, BLANK }
+
+    /**
+     * "Same layout as Primary": every realm value of [source] — pages, app order, folders, widgets and
+     * their places, dock, hidden apps, icons, Island and Simple Mode — exactly as Primary has them.
+     * Only the active-theme pointer is left out (each realm keeps its own saved themes).
+     */
+    fun layoutValues(source: Map<String, Any?>): Map<String, Any?> =
+        source.filterKeys { isRealmKey(it) && it != ThemeStore.ACTIVE }
+
     /** Keys that describe *where things are* or private content — never copied by "Copy appearance". */
     fun isPlacementOrPrivate(k: String): Boolean =
         k == "s_order" || k == "s_hidden_apps" || k == "s_hidden_widgets" || k == ThemeStore.ACTIVE ||

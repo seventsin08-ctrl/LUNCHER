@@ -244,7 +244,7 @@ object RealmStore {
      * Create a realm. [secret] = canonical bytes of the realm's code (same type as the Vault code); zeroed here.
      * [done] gets null on success or a message. Nothing is saved unless every step succeeds.
      */
-    fun create(c: Context, name: String, paletteId: String, copyAppearance: Boolean, kind: VaultSecretKind,
+    fun create(c: Context, name: String, paletteId: String, start: Realms.Start, kind: VaultSecretKind,
                secret: ByteArray, w: Int, h: Int, done: (String?) -> Unit) {
         val app = c.applicationContext
         if (!ownerOk(app)) { secret.fill(0); done("Only Primary can add realms"); return }
@@ -252,15 +252,22 @@ object RealmStore {
         val id = Realms.nextId(cur.map { it.id }) ?: run { secret.fill(0); done("All ${Realms.MAX - 1} extra realms are in use"); return }
         Realms.validName(name)?.let { secret.fill(0); done(it); return }
         val pal = Realms.palette(paletteId)
-        val source = if (copyAppearance) lprefs(app).all else emptyMap()
+        val source = if (start != Realms.Start.BLANK) lprefs(app).all else emptyMap()
         VaultGate.background {
             val result: String? = run {
                 if (inUseBlocking(app, secret, null)) return@run IN_USE
                 val made = runCatching { VaultRecord.create(kind, secret, VaultKdf.random(32), null, null, 1) }.getOrNull()
                     ?: return@run "Couldn't secure the code. Nothing was saved."
                 made.second.fill(0)
-                val values = if (copyAppearance) Realms.appearanceValues(source, pal) else Realms.blankValues(pal)
+                val values = when (start) {
+                    Realms.Start.LAYOUT -> Realms.layoutValues(source)
+                    Realms.Start.LOOK -> Realms.appearanceValues(source, pal)
+                    Realms.Start.BLANK -> Realms.blankValues(pal)
+                }
                 val wallOk = runCatching {
+                    // Same layout as Primary: Primary's saved wallpaper too (when there is one).
+                    val pw = wallFile(app, Realms.PRIMARY)
+                    if (start == Realms.Start.LAYOUT && pw.exists()) { pw.copyTo(wallFile(app, id), overwrite = true); return@runCatching }
                     val bmp = StarterArt.draw(StarterArt.Palette(pal.top, pal.bottom, pal.band, pal.rim, pal.glow), w, h, id.hashCode().toLong())
                     wallFile(app, id).outputStream().use { bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 92, it) }
                     bmp.recycle()
@@ -305,6 +312,18 @@ object RealmStore {
                 color = color ?: r.color, enabled = enabled ?: r.enabled)
         }
         return vprefs(c).edit().putString(META, metaJson(l)).commit()
+    }
+
+    /**
+     * Give an existing realm Primary's full layout (pages, widgets, folders, dock, icons, Island), and
+     * Primary's saved wallpaper if there is one. Its code, name and colour stay. Owner only, from Primary.
+     */
+    fun copyPrimaryLayout(c: Context, id: String): Boolean {
+        if (!ownerOk(c) || id == Realms.PRIMARY || list(c).none { it.id == id }) return false
+        if (!writeSnapshot(c, id, Realms.layoutValues(lprefs(c).all))) return false
+        val pw = wallFile(c, Realms.PRIMARY)
+        if (pw.exists()) runCatching { pw.copyTo(wallFile(c, id), overwrite = true) }
+        return true
     }
 
     /** Remove a realm: its code, layout snapshot, themes and wallpaper. Apps and Primary's data are never touched. */

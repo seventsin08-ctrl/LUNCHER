@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        263 to listOf(
+            "Realms: each realm now has its own red “Delete …” button under the list in Settings › ODIN'S VAULT › Realms (also “Delete Realm…” when you tap a realm). Only Primary can delete, after confirming with your Vault code",
+            "Realms: new realms start with the same layout as Primary — pages, apps, folders, widgets, dock, icons, Island and Primary's saved wallpaper. “Primary's look only” and “Blank” are still there",
+            "Realms: “Use Primary's Layout…” gives an existing realm Primary's current layout (its code, name and colour stay)"
+        ),
         262 to listOf(
             "Dynamic Island: only ever one Island over your apps. A realm switch (or Android rebuilding the Home Screen) could leave the old Island window behind, showing a second, empty capsule over Home — the newest Island now always removes any older one, and a closed Home can no longer bring one back",
             "Dynamic Island: a smaller resting capsule (88 × 32 dp), a single live activity stays 120–160 dp wide with no empty middle, and the side bubble sits 7 dp from it"

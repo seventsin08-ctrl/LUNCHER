@@ -2262,6 +2262,7 @@ class SettingsActivity : Activity() {
             }
             realmRow(r.name, sub, r.color) { realmActions(r) }
         }
+        for (r in realms) button(card, "Delete ${r.name}…", 0xFFFF453A.toInt()) { confirmDeleteRealm(r) }
         if (realms.size < Realms.MAX - 1) button(card, "Add Realm…", 0xFF0A84FF.toInt()) {
             ownerAuth("Add a realm") { showCreateRealm(rec.kind) }
         }
@@ -2273,7 +2274,7 @@ class SettingsActivity : Activity() {
         }
         if (realms.isNotEmpty()) button(card, "Lock / Switch Now", 0xFF0A84FF.toInt()) { lockAndSwitch() }
         info(card, "Recovery: your recovery code always opens Primary. If a realm's code is forgotten, Primary can give it " +
-            "a new one here and the realm keeps its layout. Removing a realm deletes only its Home Screen setup — apps are " +
+            "a new one here and the realm keeps its layout. Deleting a realm deletes only its Home Screen setup — apps are " +
             "never uninstalled and Primary isn't touched.\n\nAndroid doesn't let apps read the current wallpaper, so save " +
             "Primary's wallpaper here to get it back when you return to Primary.\n\nLimits: realms are launcher profiles, " +
             "not Android users. Other apps, notifications, Android Settings, files and media are the same in every realm.")
@@ -2283,7 +2284,7 @@ class SettingsActivity : Activity() {
         val taken = RealmStore.list(this).map { it.template }
         val (sugName, sugPal) = Realms.suggestion(taken)
         var pal = sugPal
-        var copy = false
+        var start = Realms.Start.LAYOUT
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), 0) }
         val name = android.widget.EditText(this).apply { setText(sugName); setSelection(text.length); setTextColor(Color.WHITE)
             isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(24)); hint = "Realm name" }
@@ -2305,10 +2306,14 @@ class SettingsActivity : Activity() {
         col.addView(chips)
         col.addView(subtitle("Start from").apply { setPadding(0, dp(12), 0, dp(6)) })
         val rg = android.widget.RadioGroup(this)
-        val blank = android.widget.RadioButton(this).apply { text = "Blank Home Screen (Simple Mode)"; setTextColor(Color.WHITE); id = View.generateViewId() }
-        val cp = android.widget.RadioButton(this).apply { text = "Copy Primary's look (no apps, widgets or notes)"; setTextColor(Color.WHITE); id = View.generateViewId() }
-        rg.addView(blank); rg.addView(cp); rg.check(blank.id)
-        rg.setOnCheckedChangeListener { _, id -> copy = id == cp.id }
+        fun radio(t: String) = android.widget.RadioButton(this).apply { text = t; setTextColor(Color.WHITE); id = View.generateViewId() }
+        val same = radio("Same layout as Primary — pages, apps, folders, widgets, dock and wallpaper (recommended)")
+        val cp = radio("Primary's look only (no apps, widgets or notes)")
+        val blank = radio("Blank Home Screen (Simple Mode)")
+        rg.addView(same); rg.addView(cp); rg.addView(blank); rg.check(same.id)
+        rg.setOnCheckedChangeListener { _, id ->
+            start = when (id) { cp.id -> Realms.Start.LOOK; blank.id -> Realms.Start.BLANK; else -> Realms.Start.LAYOUT }
+        }
         col.addView(rg)
         android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
             .setTitle("New Realm").setView(col)
@@ -2319,7 +2324,7 @@ class SettingsActivity : Activity() {
                     if (bytes == null) { toast("No realm was added"); return@newRealmCode }
                     toast("Securing “$n”…")
                     val (w, h) = screenSize()
-                    RealmStore.create(this, n, pal, copy, kind, bytes, w, h) { err ->
+                    RealmStore.create(this, n, pal, start, kind, bytes, w, h) { err ->
                         if (err != null) toast(err) else toast("“$n” is ready. Lock and enter its code to open and arrange it.")
                         rebuild()
                     }
@@ -2359,21 +2364,35 @@ class SettingsActivity : Activity() {
         acts += (if (r.enabled) "Turn Off" else "Turn On") to {
             ownerAuth(if (r.enabled) "Turn off ${r.name}" else "Turn on ${r.name}") { RealmStore.update(this, r.id, enabled = !r.enabled); rebuild() }
         }
-        acts += "Remove…" to {
+        acts += "Use Primary's Layout…" to {
             android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
-                .setTitle("Remove “${r.name}”?")
-                .setMessage("Deletes ${r.name}'s code, layout, wallpaper and themes. Apps are not uninstalled and Primary isn't " +
-                    "changed. This can't be undone.")
-                .setPositiveButton("Remove ${r.name}") { _, _ ->
-                    ownerAuth("Remove ${r.name}") {
-                        toast(if (RealmStore.remove(this, r.id)) "“${r.name}” removed" else "Couldn't remove. Nothing was changed."); rebuild()
+                .setTitle("Give “${r.name}” Primary's layout?")
+                .setMessage("${r.name}'s Home Screen is replaced with Primary's current pages, apps, folders, widgets, dock, icons " +
+                    "and Island (and Primary's saved wallpaper, if any). Its code, name and colour stay. Primary isn't changed.")
+                .setPositiveButton("Use Primary's Layout") { _, _ ->
+                    ownerAuth("Change ${r.name}") {
+                        toast(if (RealmStore.copyPrimaryLayout(this, r.id)) "“${r.name}” now has Primary's layout" else "Couldn't copy. Nothing was changed.")
+                        rebuild()
                     }
                 }.setNegativeButton("Cancel", null).show()
         }
+        acts += "Delete Realm…" to { confirmDeleteRealm(r) }
         android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle(r.name)
             .setMessage("To arrange ${r.name}'s Home Screen, lock and enter its code.")
             .setItems(acts.map { it.first }.toTypedArray()) { _, i -> acts[i].second() }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun confirmDeleteRealm(r: Realms.Realm) {
+        android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+            .setTitle("Delete “${r.name}”?")
+            .setMessage("Deletes ${r.name}'s code, layout, wallpaper and themes. Apps are not uninstalled and Primary isn't " +
+                "changed. This can't be undone.")
+            .setPositiveButton("Delete ${r.name}") { _, _ ->
+                ownerAuth("Delete ${r.name}") {
+                    toast(if (RealmStore.remove(this, r.id)) "“${r.name}” deleted" else "Couldn't delete. Nothing was changed."); rebuild()
+                }
+            }.setNegativeButton("Cancel", null).show()
     }
 
     private fun onPrimaryWallpaper(uri: android.net.Uri) {

@@ -76,4 +76,17 @@ class RealmsTest {
         // Same digits as a pattern are a different secret.
         assertNull(Realms.route(recs.filter { (_, r) -> r.verify(VaultPolicy.canonicalPattern(listOf(5, 8, 3, 9, 2))) != null }.keys.toList()))
     }
+
+    @Test fun sameLayoutAsPrimaryCopiesEveryPlacementButNoSharedData() {
+        val primary = mapOf<String, Any?>("s_order" to "a,b", "home_folders" to "[f]", "widget_positions" to "w", "additional_widgets" to "x",
+            "s_hidden_apps" to "h", "s_icon_style" to "tinted", "s_simple" to false, "photo_7" to "content://p",
+            ThemeStore.ACTIVE to "t1", Realms.ACTIVE_KEY to "primary", "v_lock" to true, "reminders" to "r")
+        val v = Realms.layoutValues(primary)
+        for (k in listOf("s_order", "home_folders", "widget_positions", "additional_widgets", "s_hidden_apps", "s_icon_style", "s_simple", "photo_7"))
+            assertEquals(k, primary[k], v[k])
+        assertFalse(ThemeStore.ACTIVE in v)
+        assertFalse(Realms.ACTIVE_KEY in v)
+        assertFalse("v_lock" in v)
+        assertFalse("reminders" in v)
+    }
 }
