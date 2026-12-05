@@ -62,4 +62,17 @@ class VaultGateRulesTest {
         m.configure(true, VaultReadiness(deviceSecure = true, lockAuthorized = true, vaultCode = false), 0L); m.homeShown(0L)
         assertEquals(VaultState.SETUP_REQUIRED, m.state)
     }
+
+    @Test fun lockAgainOnlyWhenSomeoneLeftTheSealedVault() {
+        val ok = VaultRecordState.OK
+        assertTrue(R.shouldEnforce(true, true, false, gateInFront = false, rec = ok, interactive = true, keyguardLocked = false, inCall = false))
+        assertFalse(R.shouldEnforce(true, true, false, gateInFront = true, rec = ok, interactive = true, keyguardLocked = false, inCall = false))
+        assertFalse(R.shouldEnforce(true, true, true, false, ok, true, false, false))
+        assertFalse(R.shouldEnforce(true, true, false, false, ok, true, false, inCall = true))
+        assertFalse(R.shouldEnforce(true, true, false, false, ok, true, keyguardLocked = true, inCall = false))
+        assertFalse(R.shouldEnforce(true, true, false, false, ok, interactive = false, keyguardLocked = false, inCall = false))
+        assertFalse(R.shouldEnforce(true, true, false, false, VaultRecordState.DAMAGED, true, false, false))
+        assertFalse(R.shouldEnforce(true, false, false, false, ok, true, false, false))
+        assertFalse(R.shouldEnforce(false, true, false, false, ok, true, false, false))
+    }
 }

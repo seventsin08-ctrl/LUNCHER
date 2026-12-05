@@ -302,6 +302,15 @@ object VaultGateRules {
             VaultRecordState.NONE -> pendingId != null
         }
 
+    /**
+     * "Lock again if left sealed": act only when sealed, the phone is awake and unlocked, the Vault screen
+     * isn't in front, no call is active, and the credential is usable (never loop on a damaged record).
+     */
+    fun shouldEnforce(enabled: Boolean, enforceOn: Boolean, sessionVerified: Boolean, gateInFront: Boolean,
+                      rec: VaultRecordState, interactive: Boolean, keyguardLocked: Boolean, inCall: Boolean) =
+        enabled && enforceOn && !sessionVerified && !gateInFront && rec == VaultRecordState.OK &&
+            interactive && !keyguardLocked && !inCall
+
     /** A success only consumes the challenge it was shown for; a newer lock (new id) stays pending. */
     fun canConsume(storedId: String?, shownForId: String?) = storedId == shownForId
 

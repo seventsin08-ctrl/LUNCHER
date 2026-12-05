@@ -79,12 +79,57 @@ object VaultGate {
 
     // ------------------------------------------------------------------ screen / lock watcher (process-wide)
 
+    // ------------------------------------------------------------------ enforcement while sealed
+
+    /** Home's Vault code screen is resumed and in front (set by MainActivity). */
+    @Volatile var gateInFront = false
+    private const val ENFORCE_AFTER_MS = 2_000L
+    private var enforceCtx: Context? = null
+    private var awaySince = 0L
+    private val enforceRun = object : Runnable {
+        override fun run() {
+            enforceCtx?.let { runCatching { enforceTick(it) } }
+            main.postDelayed(this, 500)
+        }
+    }
+
+    private fun inCall(ctx: Context): Boolean = runCatching {
+        val m = ctx.getSystemService(android.media.AudioManager::class.java).mode
+        m == android.media.AudioManager.MODE_IN_CALL || m == android.media.AudioManager.MODE_IN_COMMUNICATION ||
+            m == android.media.AudioManager.MODE_RINGTONE
+    }.getOrDefault(false)
+
+    /**
+     * Sealed, phone unlocked and awake, but the Vault code screen isn't in front (another app, the
+     * shade, unpinned…) for 2 s: bring Home's Vault screen to the front and ask Android to lock again.
+     * Never while the Vault screen is in front (time to type), during a call, or with a damaged record.
+     */
+    private fun enforceTick(ctx: Context) {
+        val s = Settings(ctx)
+        val away = VaultGateRules.shouldEnforce(s.vaultEnabled, s.vaultEnforce, verified, gateInFront, recordState(ctx),
+            ctx.getSystemService(android.os.PowerManager::class.java)?.isInteractive == true,
+            VaultSystem.keyguardLocked(ctx), inCall(ctx)) && required(ctx)
+        if (!away) { awaySince = 0L; return }
+        val now = SystemClock.elapsedRealtime()
+        if (awaySince == 0L) { awaySince = now; return }
+        if (now - awaySince < ENFORCE_AFTER_MS) return
+        awaySince = 0L
+        // 1) The Vault screen comes to the front (so unlocking lands on it), 2) Android locks.
+        runCatching {
+            ctx.startActivity(Intent(ctx, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        VaultSystem.lockNow(ctx)
+    }
+
     @Volatile private var watching = false
     /** Watches screen off/on and unlock for the whole process (Home and the always-on services call this). */
     fun watchScreen(ctx: Context) {
         if (watching) return
         watching = true
         val app = ctx.applicationContext
+        enforceCtx = app
+        main.removeCallbacks(enforceRun); main.postDelayed(enforceRun, 500)
         val f = android.content.IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF); addAction(Intent.ACTION_SCREEN_ON); addAction(Intent.ACTION_USER_PRESENT)
         }

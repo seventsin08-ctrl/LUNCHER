@@ -830,6 +830,10 @@ class Settings(ctx: Context) {
         set(v) = put("v_haptics", v)
 
     /** Pin the launcher (Android app pinning) while the Vault code screen shows: no swipe up, Recents or shade. */
+    /** Sealed but someone left the Vault code screen: after 2 s, bring it back and lock the phone again. */
+    var vaultEnforce: Boolean
+        get() = p.getBoolean("v_enforce", true)
+        set(v) = put("v_enforce", v)
     var vaultPinGate: Boolean
         get() = p.getBoolean("v_pin_gate", true)
         set(v) = put("v_pin_gate", v)

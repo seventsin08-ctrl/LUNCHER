@@ -803,6 +803,7 @@ class MainActivity : Activity() {
         // ODIN'S VAULT: the Home Screen is in front — recheck Android's state, then watch afresh.
         vault?.homeShown()
         // The gate may have been raised while Home was in the background: pin once it's in front.
+        VaultGate.gateInFront = vaultGateView != null
         if (vaultGateView != null) root.post { pinVaultGate() }
     }
 
@@ -812,6 +813,7 @@ class MainActivity : Activity() {
         // Opened an app from the landscape page: the side bars may show over other apps again.
         if (::landscape.isInitialized && landscape.isShowing) landscapeChrome(true)
         Tilt.pause()
+        VaultGate.gateInFront = false
         vault?.homeHidden()
         if (::island.isInitialized) island.liquidPaused = true
         orientationWatch?.disable()
@@ -1991,6 +1993,7 @@ class MainActivity : Activity() {
         vaultGateView = g
         g.isFocusableInTouchMode = true; g.requestFocus()
         g.appear()
+        VaultGate.gateInFront = isActive
         pinAsked = false
         pinVaultGate()
     }
@@ -2024,6 +2027,7 @@ class MainActivity : Activity() {
             (g.parent as? android.view.ViewGroup)?.removeView(g); vaultGateView = null; showVaultGate(); return
         }
         vaultGateView = null
+        VaultGate.gateInFront = false
         unpinVaultGate()
         window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         content.animate().cancel(); content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f

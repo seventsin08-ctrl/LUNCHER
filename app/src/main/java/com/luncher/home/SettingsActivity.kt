@@ -1670,6 +1670,11 @@ class SettingsActivity : Activity() {
         if (ready.lockAuthorized) button(priv, "Remove Lock Permission", 0xFFFF453A.toInt()) {
             vaultAuth("Remove ODIN'S VAULT lock permission") { VaultSystem.removeLockPermission(this) }
         } else button(priv, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
+        toggle(priv, "Lock Again If Left Sealed", "If anyone leaves the Vault code screen without the code (another app, the " +
+            "notification shade, unpinning…), after 2 seconds the Vault screen comes back and the phone locks again. " +
+            "Never during a phone call, and never while you're typing on the Vault screen.", s.vaultEnforce) { on ->
+            vaultAuth("Change ODIN'S VAULT enforcement") { s.vaultEnforce = on }
+        }
         toggle(priv, "Pin While Sealed", "While the Vault code screen shows, Android's app pinning blocks swipe up, Recents and " +
             "the notification shade. Android asks \"Pin app?\" each time (one tap). Android always keeps its own escape " +
             "(hold Back + Recents, or swipe up and hold) — turn on \"Ask for PIN before unpinning\" in Android's App pinning " +
