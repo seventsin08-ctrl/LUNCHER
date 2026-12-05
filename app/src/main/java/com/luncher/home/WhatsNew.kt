@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        259 to listOf(
+            "Themes (Settings › Themes): your current setup is kept as a read-only “Default” plus an editable “My Setup”. New Theme starts a clean look with original Black or Burgundy artwork (or your own image), Duplicate copies what you have, and Restore Default brings everything back. Reminders, timers and ODIN'S VAULT never change with a theme",
+            "Reminders: one clear sheet — dimmed Home Screen, big title, open count, 48 dp rows, a Completed section and Undo. New Reminder opens a composer: press Enter to add one and keep typing, or paste several lines to add them all at once"
+        ),
         258 to listOf(
             "Landscape Dynamic Island: sideways, the right-edge dock is now the only island — games, timers, music, steps and notifications can no longer bring back the top-centre island. Swipe in from the handle to see an activity, swipe out to send it back (it follows your finger and your flick speed)",
             "ODIN'S VAULT sealed: no island and no dock, upright or sideways"

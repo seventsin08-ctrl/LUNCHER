@@ -203,54 +203,59 @@ object IosWidgets {
 
     private const val KEY_REM = "ios_reminders"
 
-    fun loadReminders(c: Context): MutableList<Pair<String, Boolean>> =
-        (c.getSharedPreferences("luncher", Context.MODE_PRIVATE).getString(KEY_REM, null) ?: "0|Drink water\n0|Call back\n0|Plan tomorrow")
-            .split('\n').filter { it.length > 2 }.map { it.substring(2) to (it[0] == '1') }.toMutableList()
+    fun loadReminders(c: Context): MutableList<Pair<String, Boolean>> = ReminderStore.pairs(c)
 
-    fun saveReminders(c: Context, items: List<Pair<String, Boolean>>) =
-        c.getSharedPreferences("luncher", Context.MODE_PRIVATE).edit()
-            .putString(KEY_REM, items.take(20).joinToString("\n") { (if (it.second) "1|" else "0|") + it.first.replace('\n', ' ') }).apply()
+    fun saveReminders(c: Context, items: List<Pair<String, Boolean>>) = ReminderStore.savePairs(c, items)
 
-    fun reminders(act: Activity, maxRows: Int, onAdd: () -> Unit): View {
+    /**
+     * Home Screen Reminders card: a solid (readable) surface, the open count, rows you can tick in place
+     * (48 dp targets, icon + text — not colour alone). The title or "Show all" opens the full sheet.
+     */
+    fun reminders(act: Activity, maxRows: Int, onOpen: () -> Unit = {}, onAdd: () -> Unit): View {
         val col = column(act)
-        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-        head.addView(text(act, "REMINDERS", 11f, 0xFFFF9F0A.toInt(), true), LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        head.addView(text(act, "＋", 18f, 0xFFFF9F0A.toInt(), true).apply { setPadding(dp(act, 8), 0, 0, 0); setOnClickListener { onAdd() } })
+        col.background = GradientDrawable().apply { cornerRadius = dp(act, 18).toFloat(); setColor(0xE61C1C1E.toInt()) }
+        col.setPadding(dp(act, 12), dp(act, 8), dp(act, 8), dp(act, 6))
+        val accent = 0xFFE5C8F0.toInt()
+        val items = ReminderStore.all(act)
+        val open = items.count { !it.done }
+        val head = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(act, 40) }
+        head.addView(text(act, "Reminders", 15f, Color.WHITE, true).apply { setOnClickListener { onOpen() } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        head.addView(text(act, if (open == 0) "Done" else "$open open", 12f, 0xB3FFFFFF.toInt()).apply { setPadding(0, 0, dp(act, 6), 0) })
+        head.addView(text(act, "+", 22f, accent, true).apply {
+            gravity = Gravity.CENTER; contentDescription = "New reminder"
+            setOnClickListener { onAdd() }
+        }, LinearLayout.LayoutParams(dp(act, 44), dp(act, 44)))
         col.addView(head)
-        val items = loadReminders(act)
-        // Open items first; ticked ones stay (struck through) until you tick them again or they're cleared.
-        val shown = (items.filter { !it.second } + items.filter { it.second }).take(maxRows)
+        val shown = (items.filter { !it.done } + items.filter { it.done }).take(maxRows)
         for (item in shown) {
-            val r = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(0, dp(act, 4), 0, dp(act, 4)) }
-            val box = TextView(act).apply {
-                gravity = Gravity.CENTER; textSize = 11f; setTextColor(Color.BLACK)
-                text = if (item.second) "✓" else ""
-                background = GradientDrawable().apply {
-                    shape = GradientDrawable.OVAL
-                    if (item.second) setColor(0xFFFF9F0A.toInt()) else setStroke(dp(act, 2), 0xFFFF9F0A.toInt())
-                }
-            }
-            val label = text(act, item.first, 14f, if (item.second) 0x77FFFFFF else Color.WHITE)
-            if (item.second) label.paintFlags = label.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
-            r.addView(box, LinearLayout.LayoutParams(dp(act, 20), dp(act, 20)).apply { marginEnd = dp(act, 10) })
-            r.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            r.setOnClickListener { v ->
-                // Tick right on the Home Screen — no app opens.
-                v.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-                val all = loadReminders(act)
-                val i = all.indexOfFirst { it.first == item.first && it.second == item.second }
-                if (i >= 0) { all[i] = all[i].first to !all[i].second; saveReminders(act, all) }
-                val done = !item.second
+            val r = LinearLayout(act).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; minimumHeight = dp(act, 44) }
+            val box = TextView(act).apply { gravity = Gravity.CENTER; textSize = 12f; setTextColor(Color.BLACK) }
+            val label = text(act, item.title, 15f, Color.WHITE).apply { maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END }
+            fun paint(done: Boolean) {
                 box.text = if (done) "✓" else ""
                 box.background = GradientDrawable().apply { shape = GradientDrawable.OVAL
-                    if (done) setColor(0xFFFF9F0A.toInt()) else setStroke(dp(act, 2), 0xFFFF9F0A.toInt()) }
-                label.setTextColor(if (done) 0x77FFFFFF else Color.WHITE)
+                    if (done) setColor(accent) else setStroke(dp(act, 2), 0xCCFFFFFF.toInt()) }
+                label.setTextColor(if (done) 0x99FFFFFF.toInt() else Color.WHITE)
                 label.paintFlags = if (done) label.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG else label.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                r.contentDescription = item.title + if (done) ", completed" else ", not completed"
+            }
+            paint(item.done)
+            r.addView(box, LinearLayout.LayoutParams(dp(act, 22), dp(act, 22)).apply { marginEnd = dp(act, 12) })
+            r.addView(label, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+            var done = item.done
+            r.setOnClickListener { v ->
+                v.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
+                done = !done
+                ReminderStore.setDone(act, item.id, done)
+                paint(done)
                 Motion.scaleTo(box, 1f, Motion.BOUNCY, start = 0.6f)
             }
             col.addView(r)
         }
-        if (shown.isEmpty()) col.addView(text(act, "All done 🎉", 14f, 0x99FFFFFF.toInt()))
+        if (shown.isEmpty()) col.addView(text(act, "Nothing to do", 14f, 0xB3FFFFFF.toInt()).apply { minHeight = dp(act, 40); gravity = Gravity.CENTER_VERTICAL })
+        if (items.size > shown.size || items.isNotEmpty()) col.addView(text(act, "Show all", 13f, accent, true).apply {
+            minHeight = dp(act, 40); gravity = Gravity.CENTER_VERTICAL; setOnClickListener { onOpen() }
+        })
         return col
     }
 

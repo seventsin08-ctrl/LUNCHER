@@ -453,6 +453,8 @@ class MainActivity : Activity() {
         HighRefresh.apply(this)   // fastest refresh rate the screen has (90/120 Hz…)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         prefs = getSharedPreferences("luncher", MODE_PRIVATE)
+        // Themes: one-time Default recovery snapshot + "My Setup" (nothing on screen changes).
+        Thread { runCatching { ThemeStore.migrate(applicationContext) } }.start()
         settings = Settings(this)
         appWidgetManager = AppWidgetManager.getInstance(this)
         appWidgetHost = AppWidgetHost(this, WIDGET_HOST_ID)
@@ -4028,7 +4030,7 @@ class MainActivity : Activity() {
                 widgetFrame(stack, "Smart Stack", { }, null, remove)
             }
             WidgetType.REMINDERS ->
-                widgetFrame(IosWidgets.reminders(this, (w.h * 2 - 1).coerceIn(2, 8)) { addReminder() }, "Reminders", { }, null, remove)
+                widgetFrame(IosWidgets.reminders(this, (w.h * 2 - 1).coerceIn(2, 8), onOpen = { showTasksPanel() }) { addReminder() }, "Reminders", { }, null, remove)
             WidgetType.SCREEN_TIME ->
                 widgetFrame(IosWidgets.screenTime(this) { pkg -> allApps.firstOrNull { it.packageName == pkg }?.label }, "Screen Time", { }, null, remove)
             WidgetType.STOCKS ->
@@ -4040,7 +4042,7 @@ class MainActivity : Activity() {
                 // Extra Large (feature 15): a whole-page dashboard.
                 widgetFrame(IosWidgets.extraLarge(this, listOf(
                     InfoViews.todayWeather(this),
-                    IosWidgets.reminders(this, 3) { addReminder() },
+                    IosWidgets.reminders(this, 3, onOpen = { showTasksPanel() }) { addReminder() },
                     batteryWidget(),
                     IosWidgets.screenTime(this) { pkg -> allApps.firstOrNull { it.packageName == pkg }?.label }
                 )), "Extra Large", { }, null, remove)
@@ -4733,7 +4735,9 @@ class MainActivity : Activity() {
             prefs.edit().putString("additional_widgets", json.toString()).apply()
             if (w.type == WidgetType.APPWIDGET) {
                 w.id.removePrefix("appwidget_").toIntOrNull()?.let { id ->
-                    runCatching { appWidgetHost.deleteAppWidgetId(id) }
+                    // Another saved theme still shows this widget: keep its binding (it comes back with that theme).
+                    Thread { ThemeStore.saveActive(this); val keep = ThemeStore.widgetReferenced(this, id)
+                        if (!keep) runOnUiThread { runCatching { appWidgetHost.deleteAppWidgetId(id) } } }.start()
                 }
             } else if (w.type == WidgetType.PHOTO || w.type == WidgetType.PHOTO_WIDE) {
                 prefs.edit().remove("photo_${w.id}").remove("photo_bw_${w.id}").apply()
@@ -7895,22 +7899,10 @@ class MainActivity : Activity() {
 
     /** Live Activity: the running timer counts down in the Dynamic Island. */
     /** Tasks from the island: tick them off, or add one, without leaving what you're doing. */
-    private fun showTasksPanel() {
+    /** The Reminders sheet (checklist bubble, island Tasks, widget "Show all"). */
+    private fun showTasksPanel(compose: Boolean = false) {
         if (menuLayer != null) dismissMenu(immediate = true)
-        val panel = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = Glass.folder(this@MainActivity, 30f)
-            setPadding(dp(16), dp(16), dp(16), dp(16))
-        }
-        var dialog: FolderDialog? = null
-        panel.addView(IosWidgets.reminders(this, 8) { dialog?.dismiss(); addReminder() },
-            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
-        dialog = folderDialog(panel, 0.88f)
-        if (anim > 0f) {
-            panel.alpha = 0f
-            Motion.scaleTo(panel, 1f, Motion.BOUNCY, start = 0.72f)
-            Motion.alphaTo(panel, 1f, Motion.SNAPPY)
-        }
+        RemindersSheet(this) { refreshPages() }.show(startComposing = compose)
     }
 
     private fun refreshIslandTimer() {
@@ -8449,7 +8441,7 @@ class MainActivity : Activity() {
             })
             setOnClickListener { InfoData.refreshWeather(this@MainActivity, force = true); toast("Updating weather…") }
         }
-        if (settings.ios("interactive")) out += IosWidgets.reminders(this, 4) { todayView.hide(true); addReminder() }
+        if (settings.ios("interactive")) out += IosWidgets.reminders(this, 4, onOpen = { todayView.hide(true); showTasksPanel() }) { todayView.hide(true); addReminder() }
         if (settings.ios("screentime")) out += IosWidgets.screenTime(this) { pkg -> allApps.firstOrNull { it.packageName == pkg }?.label }
         InfoData.startSteps(this)
         out += FrameLayout(this).apply { setPadding(dp(16), dp(14), dp(16), dp(14)); addView(InfoViews.stepsCard(this@MainActivity, compact = true)) }
@@ -8628,17 +8620,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun addReminder() {
-        val input = glassField("").apply { hint = "New reminder"; isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(80)) }
-        AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle("Add Reminder").setView(wrapField(input))
-            .setPositiveButton("Add") { _, _ ->
-                val t = input.text.toString().trim()
-                if (t.isNotEmpty()) {
-                    IosWidgets.saveReminders(this, listOf(t to false) + IosWidgets.loadReminders(this))
-                    refreshPages()
-                }
-            }.setNegativeButton("Cancel", null).show()
-    }
+    private fun addReminder() = showTasksPanel(compose = true)
 
     private fun editStocks() {
         val input = glassField(settings.stockTickers).apply { hint = "AAPL, GOOGL, TSLA"; isSingleLine = true }

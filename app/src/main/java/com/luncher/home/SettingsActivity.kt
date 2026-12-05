@@ -40,6 +40,7 @@ class SettingsActivity : Activity() {
     /** iOS-style Settings: a home page of colourful rows, each opening its own page. */
     private val categories = listOf(
         Category("setup", "Permissions & Setup", 0xFF34C759.toInt(), R.drawable.ic_cc_lock, listOf("PERMISSIONS")),
+        Category("themes", "Themes", 0xFFBF5AF2.toInt(), R.drawable.ic_cc_contrast, listOf("THEMES")),
         Category("look", "Appearance", 0xFF0A84FF.toInt(), R.drawable.ic_cc_contrast, listOf("APPEARANCE", "THEME", "WALLPAPER")),
         Category("home", "Home Screen & Widgets", 0xFF5E5CE6.toInt(), R.drawable.ic_set_grid, listOf("APPS", "HOME SCREEN", "DOCK", "APP LIBRARY", "WIDGETS")),
         Category("island", "Dynamic Island", 0xFF1C1C1E.toInt(), R.drawable.ic_set_island,
@@ -498,6 +499,10 @@ class SettingsActivity : Activity() {
             startActivity(Intent(this, ManageAppsActivity::class.java))
         }
         info(apps, "Select apps by icon and use Android's confirmation to uninstall them.")
+
+        // ---------------- Themes (named looks + layouts; Default is a read-only recovery snapshot)
+        val themes = section("THEMES")
+        if (themes.parent != null) buildThemes(themes)
 
         // ---------------- Appearance
         val look = section("APPEARANCE")
@@ -1296,6 +1301,7 @@ class SettingsActivity : Activity() {
             VaultSystem.changed?.invoke(); rebuild(); return
         }
         val uri = data?.data
+        if (requestCode == REQ_THEME_IMG) { if (resultCode == RESULT_OK && uri != null) onThemeImage(uri); return }
         if (resultCode != RESULT_OK || uri == null) return
         when (requestCode) {
             REQ_EXPORT -> {
@@ -1996,6 +2002,196 @@ class SettingsActivity : Activity() {
         addRow(card, subtitle(text).apply { setPadding(dp(16), dp(12), dp(16), dp(12)) })
     }
 
+    // ================================================================ Themes
+
+    private fun buildThemes(card: LinearLayout) {
+        ThemeStore.migrate(this)
+        val active = ThemeStore.activeId(this)
+        val list = ThemeStore.all(this)
+        info(card, "A theme keeps how the launcher looks and where things are: wallpaper, icons, glass, island, " +
+            "pages, folders, dock and widget places. Reminders, timers, ODIN'S VAULT, Focus, hidden apps and " +
+            "permissions are yours and never change when you switch.")
+        for (t in list) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(11), dp(16), dp(11))
+                minimumHeight = dp(48)
+                isClickable = true; isFocusable = true
+                setOnClickListener { themeActions(t) }
+            }
+            row.addView(title(t.name + if (t.id == active) "  ✓" else ""))
+            row.addView(subtitle(when {
+                t.readOnly -> "Recovery snapshot of your setup from when themes arrived · can't be edited"
+                t.id == active -> "In use · changes you make are saved here"
+                t.base == "black" || t.base == "burgundy" -> "Clean starter · ${t.base.replaceFirstChar { it.uppercase() }}"
+                else -> "Theme"
+            }))
+            row.contentDescription = t.name + if (t.id == active) ", in use" else ""
+            addRow(card, row)
+        }
+        button(card, "New Theme…", 0xFF0A84FF.toInt()) { showNewTheme() }
+        button(card, "Duplicate Active Theme", 0xFF0A84FF.toInt()) {
+            val c = ThemeStore.duplicateActive(this)
+            android.widget.Toast.makeText(this, "Made “${c.name}”. Tap it to use it.", android.widget.Toast.LENGTH_SHORT).show()
+            rebuild()
+        }
+        button(card, "Restore Default…", 0xFFFF9F0A.toInt()) {
+            val wallNote = if (ThemeStore.defaultHasWallpaper(this)) "" else
+                "\n\nAndroid doesn't let apps read the phone's wallpaper, so your current wallpaper stays as it is."
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+                .setTitle("Restore Default?")
+                .setMessage("Brings back your pages, folders, widget places, icons, island and look exactly as saved when themes " +
+                    "arrived, as a new editable theme “Restored Default”. Your other themes stay. Reminders, timers and " +
+                    "ODIN'S VAULT are not affected. The launcher restarts.$wallNote")
+                .setPositiveButton("Restore") { _, _ -> applyTheme(ThemeStore.DEFAULT_ID) }
+                .setNegativeButton("Cancel", null).show()
+        }
+    }
+
+    private fun themeActions(t: ThemeStore.Theme) {
+        val active = ThemeStore.activeId(this)
+        val acts = ArrayList<Pair<String, () -> Unit>>()
+        if (t.id != active) acts += (if (t.readOnly) "Restore This" else "Use This Theme") to {
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+                .setTitle("Use “${t.name}”?")
+                .setMessage("Your current theme is saved first, so you can switch back any time. The launcher restarts.")
+                .setPositiveButton("Use") { _, _ -> applyTheme(t.id) }
+                .setNegativeButton("Cancel", null).show()
+        }
+        if (!t.readOnly) acts += "Rename…" to {
+            val input = android.widget.EditText(this).apply { setText(t.name); setSelection(text.length); setTextColor(Color.WHITE)
+                filters = arrayOf(android.text.InputFilter.LengthFilter(40)); isSingleLine = true }
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle("Rename Theme").setView(input)
+                .setPositiveButton("Save") { _, _ -> ThemeStore.rename(this, t.id, input.text.toString()); rebuild() }
+                .setNegativeButton("Cancel", null).show()
+        }
+        if (!t.readOnly && t.id != active) acts += "Delete…" to {
+            android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
+                .setTitle("Delete “${t.name}”?").setMessage("Only this theme is deleted. This can't be undone.")
+                .setPositiveButton("Delete") { _, _ -> ThemeStore.delete(this, t.id); rebuild() }
+                .setNegativeButton("Cancel", null).show()
+        }
+        if (acts.isEmpty()) {
+            android.widget.Toast.makeText(this, "“${t.name}” is in use. Edits you make are saved to it.", android.widget.Toast.LENGTH_SHORT).show(); return
+        }
+        android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle(t.name)
+            .setItems(acts.map { it.first }.toTypedArray()) { _, i -> acts[i].second() }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun applyTheme(id: String) {
+        Thread {
+            val ok = runCatching { ThemeStore.apply(this, id) }.getOrDefault(false)
+            runOnUiThread {
+                if (ok) { android.widget.Toast.makeText(this, "Theme applied — restarting the launcher", android.widget.Toast.LENGTH_SHORT).show(); restartLauncher() }
+                else android.widget.Toast.makeText(this, "Couldn't switch theme — nothing was changed", android.widget.Toast.LENGTH_LONG).show()
+            }
+        }.start()
+    }
+
+    // New Theme: a preview sheet of the clean starter. Cancel changes nothing.
+    private var starterTemplate = "black"
+    private var starterImage: android.graphics.Bitmap? = null
+    private var starterPreview: android.widget.ImageView? = null
+    private var starterNote: TextView? = null
+
+    private fun screenSize(): Pair<Int, Int> {
+        val pt = android.graphics.Point()
+        @Suppress("DEPRECATION") windowManager.defaultDisplay.getRealSize(pt)
+        return minOf(pt.x, pt.y) to maxOf(pt.x, pt.y)
+    }
+
+    private fun refreshStarterPreview() {
+        val iv = starterPreview ?: return
+        val (w, h) = screenSize()
+        val user = starterImage
+        iv.setImageBitmap(user ?: StarterArt.draw(starterTemplate, w / 4, h / 4))
+        starterNote?.text = if (user != null) "Your image" else
+            "Original ${starterTemplate.replaceFirstChar { it.uppercase() }} artwork · clean layout · glass icons and dock · island at the top"
+    }
+
+    private fun showNewTheme() {
+        starterTemplate = "black"; starterImage = null
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(8), dp(20), dp(4)) }
+        val iv = android.widget.ImageView(this).apply {
+            scaleType = android.widget.ImageView.ScaleType.CENTER_CROP; clipToOutline = true
+            outlineProvider = object : android.view.ViewOutlineProvider() {
+                override fun getOutline(v: View, o: android.graphics.Outline) { o.setRoundRect(0, 0, v.width, v.height, dp(18).toFloat()) }
+            }
+            contentDescription = "Preview of the new theme's wallpaper"
+        }
+        starterPreview = iv
+        col.addView(iv, LinearLayout.LayoutParams(dp(150), dp(300)).apply { gravity = Gravity.CENTER_HORIZONTAL })
+        val note = subtitle("").apply { gravity = Gravity.CENTER; setPadding(0, dp(8), 0, dp(8)) }
+        starterNote = note; col.addView(note)
+        val pick = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+        fun chip(label: String, fn: () -> Unit) = TextView(this).apply {
+            text = label; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER; minHeight = dp(48)
+            setPadding(dp(14), 0, dp(14), 0)
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(0xFF2C2C2E.toInt()) }
+            setOnClickListener { fn() }
+        }
+        for ((id, label) in ThemeStore.starters) pick.addView(chip(label) { starterTemplate = id; starterImage = null; refreshStarterPreview() },
+            LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(4), 0, dp(4), 0) })
+        pick.addView(chip("My Image…") {
+            val i = if (android.os.Build.VERSION.SDK_INT >= 33) Intent(android.provider.MediaStore.ACTION_PICK_IMAGES)
+                else Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE)
+            runCatching { startActivityForResult(i, REQ_THEME_IMG) }
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { setMargins(dp(4), 0, dp(4), 0) })
+        col.addView(pick)
+        val name = android.widget.EditText(this).apply { hint = "Theme name"; setText("New Theme"); setTextColor(Color.WHITE)
+            setHintTextColor(0xFF8E8E93.toInt()); isSingleLine = true; filters = arrayOf(android.text.InputFilter.LengthFilter(40)) }
+        col.addView(name, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        col.addView(subtitle("Starts from a clean layout — your current pages stay safe in your current theme. " +
+            "Use Duplicate Active Theme instead to copy what you have now.").apply { setPadding(0, dp(8), 0, 0) })
+        refreshStarterPreview()
+        android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog).setTitle("New Theme")
+            .setView(android.widget.ScrollView(this).apply { addView(col) })
+            .setPositiveButton("Create & Use") { _, _ -> createStarter(name.text.toString().trim().ifBlank { "New Theme" }) }
+            .setNeutralButton("Create") { _, _ -> createStarter(name.text.toString().trim().ifBlank { "New Theme" }, use = false) }
+            .setNegativeButton("Cancel") { _, _ -> starterImage = null }
+            .setOnDismissListener { starterPreview = null; starterNote = null }
+            .show()
+    }
+
+    private fun createStarter(name: String, use: Boolean = true) {
+        val template = starterTemplate; val user = starterImage
+        val (w, h) = screenSize()
+        Thread {
+            val ok = runCatching {
+                val bmp = user ?: StarterArt.draw(template, w, h)
+                val file = ThemeStore.storeWallpaper(this, bmp, "starter")
+                val t = ThemeStore.createStarter(this, if (user != null) "image" else template, file, name)
+                java.io.File(ThemeStore.mediaDir(this), file).delete()   // the theme keeps its own copy
+                if (use) ThemeStore.apply(this, t.id) else true
+            }.getOrDefault(false)
+            runOnUiThread {
+                starterImage = null
+                if (!ok) { android.widget.Toast.makeText(this, "Couldn't create the theme — nothing was changed", android.widget.Toast.LENGTH_LONG).show(); return@runOnUiThread }
+                if (use) restartLauncher() else rebuild()
+            }
+        }.start()
+    }
+
+    private fun onThemeImage(uri: android.net.Uri) {
+        Thread {
+            val bmp = runCatching {
+                val (w, h) = screenSize()
+                val o = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, o) }
+                var sample = 1
+                while (o.outWidth / (sample * 2) >= w && o.outHeight / (sample * 2) >= h) sample *= 2
+                contentResolver.openInputStream(uri)?.use {
+                    android.graphics.BitmapFactory.decodeStream(it, null, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample })
+                }
+            }.getOrNull()
+            runOnUiThread {
+                if (bmp == null) { android.widget.Toast.makeText(this, "Couldn't open that image", android.widget.Toast.LENGTH_SHORT).show(); return@runOnUiThread }
+                starterImage = bmp; refreshStarterPreview()
+            }
+        }.start()
+    }
+
     // ================================================================ permission checks
 
     private fun hasNotificationAccess(): Boolean =
@@ -2015,6 +2211,7 @@ class SettingsActivity : Activity() {
         const val REQ_MIC = 5104
         const val REQ_SETUP = 5105
         const val REQ_IMPORT = 5103
+        const val REQ_THEME_IMG = 5140
         const val REQ_BRAIN = 5121
         const val REQ_VAULT_ADMIN = 5130
         const val REQ_VAULT_LOCKSET = 5131
