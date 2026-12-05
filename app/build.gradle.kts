@@ -4,7 +4,7 @@ plugins {
 }
 
 // Update this number for every release; it also controls the installed app name.
-val launcherNumber = "253"
+val launcherNumber = "254"
 
 android {
     namespace = "com.luncher.home"
@@ -14,7 +14,7 @@ android {
         applicationId = "com.applelauncher.home"
         minSdk = 26
         targetSdk = 35
-        versionCode = 258
+        versionCode = 259
         versionName = launcherNumber
         // Only the 64-bit phone chip (all modern phones). The brain engine for the other
         // 3 chip types made the download ~4x bigger.
@@ -74,6 +74,8 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
+    // ODIN'S VAULT: Argon2id verifier for the independent Vault secret (Bouncy Castle, reviewed implementation).
+    implementation("org.bouncycastle:bcprov-jdk18on:1.77")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.viewpager2:viewpager2:1.1.0")
     implementation("androidx.dynamicanimation:dynamicanimation:1.0.0")

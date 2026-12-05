@@ -98,6 +98,8 @@ class AssistantActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         active = true
         settings = Settings(this)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(Color.TRANSPARENT))

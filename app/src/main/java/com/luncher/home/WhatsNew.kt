@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        254 to listOf(
+            "ODIN'S VAULT now has two independent layers: after the phone's own unlock, Apple Launcher asks for your separate Vault code (passcode, passphrase or pattern) before Home appears. Knowing the phone's PIN isn't enough",
+            "Set up the Vault code in Settings › ODIN'S VAULT. You get a one-time recovery code; wrong tries pause for 30 s, then longer (up to 15 min) — never a wipe",
+            "Every real phone lock seals the Vault, and so does restarting the launcher. Settings, Gilbert, the Sidebar, Game Ball and the floating island stay closed until the Vault code is entered",
+            "Optional: unlock the Vault with a strong fingerprint/face, tied to a hardware key. Adding a new fingerprint switches it off until you turn it on again with your Vault code",
+            "Changes to Vault settings now ask for the Vault code, not the phone's PIN. The Vault's stored data is excluded from backups"
+        ),
         253 to listOf(
             "ODIN'S VAULT (new, off by default): a Settings page that locks the phone after the Home Screen sits unused (30 s – 120 min, default 10 min) with a 5–60 s warning and Keep Unlocked. Home Screen only; Android does the real lock",
             "The Vault needs a screen lock and Android's lock-the-screen permission, and says so (Setup required) until both are on. A failed lock is reported, never shown as Sealed",

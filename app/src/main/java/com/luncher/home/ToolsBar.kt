@@ -61,7 +61,7 @@ class ToolsBar(private val ctx: Context) {
 
     fun attach() {
         detach()
-        if (!settings.islandTools) return
+        if (!settings.islandTools || VaultGate.required(ctx)) return
         val svc = LuncherAccessibility.instance
         val type = when {
             svc != null -> WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY

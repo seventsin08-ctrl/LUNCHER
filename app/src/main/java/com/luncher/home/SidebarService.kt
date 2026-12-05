@@ -67,7 +67,15 @@ class SidebarService : Service() {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    /** ODIN'S VAULT: gate armed → remove every launcher overlay; passed → bring them back. */
+    private val vaultListener: () -> Unit = {
+        if (VaultGate.required(this)) { runCatching { sidebar?.detach() }; runCatching { ball?.detach() }; runCatching { tools?.detach() } }
+        else applyGame()
+    }
+
     override fun onCreate() {
+        VaultGate.watchScreen(this)
+        VaultGate.listeners += vaultListener
         FloatHold.listen(hold)
         super.onCreate()
         goForeground()
@@ -139,6 +147,7 @@ class SidebarService : Service() {
 
     override fun onDestroy() {
         running = false
+        VaultGate.listeners -= vaultListener
         FloatHold.unlisten(hold)
         GameState.unlisten(gameListener)
         runCatching { ball?.detach() }; ball = null

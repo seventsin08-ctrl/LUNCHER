@@ -47,6 +47,8 @@ class ManageAppsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         WindowCompat.setDecorFitsSystemWindows(window, false)
         selected.addAll(savedInstanceState?.getStringArrayList("selected").orEmpty())
         queue.addAll(savedInstanceState?.getStringArrayList("queue").orEmpty())
@@ -119,6 +121,8 @@ class ManageAppsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         if (::adapter.isInitialized) refreshApps()
     }
 

@@ -20,12 +20,16 @@ enum class VaultState(val label: String) {
     WATCHING("Watching"),
     WARNING("Warning"),
     LOCK_REQUESTED("Locking"),
-    SEALED("Sealed")
+    /** Android was locked (or the launcher restarted): the separate Vault code is needed before Home shows. */
+    VAULT_REQUIRED("Vault required"),
+    VERIFYING("Verifying"),
+    VERIFIED("Verified")
 }
 
 /** What Android reports right now. Never cached across process death as "protected". */
-data class VaultReadiness(val deviceSecure: Boolean, val lockAuthorized: Boolean) {
-    val ready get() = deviceSecure && lockAuthorized
+data class VaultReadiness(val deviceSecure: Boolean, val lockAuthorized: Boolean, val vaultCode: Boolean = true) {
+    /** Android's own lock, permission to request it, and the independent Vault code all exist. */
+    val ready get() = deviceSecure && lockAuthorized && vaultCode
 }
 
 object VaultTiming {
@@ -96,7 +100,7 @@ class VaultMachine(activateSec: Int = VaultTiming.DEFAULT_ACTIVATE_S, warningSec
     }
 
     /** The Home Screen came to the front and is interactive: a fresh interval starts. */
-    fun homeShown(now: Long) { homeVisible = true; if (state != VaultState.SEALED && state != VaultState.LOCK_REQUESTED) settle(now, fresh = true) }
+    fun homeShown(now: Long) { homeVisible = true; if (state != VaultState.VAULT_REQUIRED && state != VaultState.LOCK_REQUESTED) settle(now, fresh = true) }
 
     /** Another app, Settings, screen off…: the home-only countdown ends (return starts fresh). */
     fun homeHidden() {
@@ -133,12 +137,15 @@ class VaultMachine(activateSec: Int = VaultTiming.DEFAULT_ACTIVATE_S, warningSec
     fun lockResult(ok: Boolean, error: String?, now: Long) {
         if (state != VaultState.LOCK_REQUESTED) return
         lastLockError = if (ok) null else (error ?: "Android refused the lock")
-        if (ok) { state = VaultState.SEALED; clear() } else { state = VaultState.READY; generation++; settle(now, fresh = true) }
+        if (ok) { state = VaultState.VAULT_REQUIRED; clear() } else { state = VaultState.READY; generation++; settle(now, fresh = true) }
     }
 
-    /** Android confirms the device is unlocked again (keyguard gone): back to watching, fresh. */
-    fun unlocked(now: Long) {
-        if (state != VaultState.SEALED && state != VaultState.LOCK_REQUESTED) return
+    /** The gate is required (launcher restart, Android lock, damaged record…): no countdown until verified. */
+    fun gateRequired() { if (state != VaultState.DISABLED) { state = VaultState.VAULT_REQUIRED; clear() } }
+
+    /** The owner entered the correct Vault code: back to watching, fresh. (Android unlock alone never does this.) */
+    fun verified(now: Long) {
+        if (state != VaultState.VAULT_REQUIRED && state != VaultState.LOCK_REQUESTED) return
         state = VaultState.READY
         settle(now, fresh = true)
     }
@@ -165,7 +172,7 @@ class VaultMachine(activateSec: Int = VaultTiming.DEFAULT_ACTIVATE_S, warningSec
     private fun clear() { generation++; warningAt = 0L; deadline = 0L }
 
     private fun settle(now: Long, fresh: Boolean = false) {
-        if (state == VaultState.SEALED || state == VaultState.LOCK_REQUESTED) {
+        if (state == VaultState.VAULT_REQUIRED || state == VaultState.LOCK_REQUESTED) {
             if (!enabled) { state = VaultState.DISABLED; clear() }
             return
         }

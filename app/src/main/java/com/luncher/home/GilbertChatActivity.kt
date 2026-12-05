@@ -13,6 +13,8 @@ import android.widget.FrameLayout
 class GilbertChatActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         CrashLog.install(this)
         HighRefresh.apply(this)
         window.setBackgroundDrawableResource(android.R.color.transparent)

@@ -8,12 +8,13 @@ import android.widget.Toast
 /**
  * ODIN'S VAULT on the Home Screen: the single owner of the inactivity + warning countdown.
  * Every event goes through [VaultMachine]; one cancellable timer carries the generation it was
- * scheduled for, so a stale callback can never warn, lock or unseal.
+ * scheduled for, so a stale callback can never warn or lock.
  *
- * At expiry it hides the launcher's own private surfaces first, then asks Android to lock
- * (it never waits for an animation). Android then owns the keyguard, credentials, biometrics,
- * recovery and emergency calls. "Sealed" is reported only after Android accepted the request,
- * and the launcher returns to watching only after Android reports the device unlocked.
+ * At expiry it records a durable Vault challenge, hides the launcher's own private surfaces, then
+ * asks Android to lock (never waiting for an animation). Unlocking Android does NOT release the
+ * Vault: Home stays behind the independent Vault gate ([VaultGate]) until the owner's separate
+ * Vault code (or recovery code / bound strong biometric) is verified. A failed Android lock is
+ * reported honestly and the gate stays armed (fail closed).
  */
 class VaultController(
     private val act: Activity,
@@ -24,8 +25,8 @@ class VaultController(
     private val hideWarning: () -> Unit,
     /** Hide StandBy, the open island and any private previews before the lock request. */
     private val beforeLock: () -> Unit,
-    /** Android confirmed the unlock: restore the Home Screen. */
-    private val restore: () -> Unit
+    /** The gate became required: show it now (before any Home content). */
+    private val gate: () -> Unit
 ) {
     val machine = VaultMachine(settings.vaultActivateSec, settings.vaultWarningSec)
     private var scheduledGen = -1
@@ -43,6 +44,7 @@ class VaultController(
         machine.setDurations(settings.vaultActivateSec, settings.vaultWarningSec, t)
         val before = machine.state
         machine.configure(settings.vaultEnabled, VaultSystem.readiness(act), t)
+        if (VaultGate.required(act)) machine.gateRequired()
         if (before == VaultState.WARNING && machine.state != VaultState.WARNING) hideWarning()
         schedule()
     }
@@ -50,9 +52,8 @@ class VaultController(
     fun homeShown() {
         homeFront = true
         val t = now()
-        // Still under the keyguard (e.g. resumed behind it): stay sealed / suppressed.
-        if (VaultSystem.keyguardLocked(act)) { sync(); return }
-        if (machine.state == VaultState.SEALED || machine.state == VaultState.LOCK_REQUESTED) unlockedNow()
+        VaultGate.recheck(act)
+        if (VaultGate.required(act)) { machine.gateRequired(); schedule(); gate(); return }
         machine.homeShown(t)
         sync()
     }
@@ -82,15 +83,21 @@ class VaultController(
         schedule()
     }
 
-    /** Android says the device is unlocked (USER_PRESENT / resumed with no keyguard). */
-    fun unlockedNow() {
-        if (VaultSystem.keyguardLocked(act)) return
-        val was = machine.state
+    /** Android reports it was unlocked. That's layer 1 only: an Android lock that happened arms the gate. */
+    fun androidUnlocked() {
+        VaultGate.recheck(act)
+        if (VaultGate.required(act)) {
+            if (machine.state == VaultState.WARNING) hideWarning()
+            machine.gateRequired(); schedule(); gate()
+        }
+    }
+
+    /** The gate was passed with the independent Vault credential: back to watching, fresh. */
+    fun verifiedNow() {
         val t = now()
-        machine.unlocked(t)
-        if (was == VaultState.SEALED || was == VaultState.LOCK_REQUESTED) restore()
-        // Resumed behind the keyguard, then unlocked: the Home Screen is now in front — watch afresh.
-        if (homeFront) { machine.homeShown(t); machine.configure(settings.vaultEnabled, VaultSystem.readiness(act), t) }
+        machine.verified(t)
+        if (homeFront) machine.homeShown(t)
+        machine.configure(settings.vaultEnabled, VaultSystem.readiness(act), t)
         schedule()
     }
 
@@ -121,24 +128,24 @@ class VaultController(
 
     private fun lockNowInternal() {
         hideWarning()
+        // 1) Durable challenge first: whatever happens next, Home needs the Vault code.
+        VaultGate.arm(act)
+        // 2) Hide private surfaces (no delay), 3) ask Android to lock.
         runCatching { beforeLock() }
         val err = VaultSystem.lockNow(act)
         machine.lockResult(err == null, err, now())
+        machine.gateRequired()
+        schedule()
+        gate()
         if (err != null) {
-            // Honest failure: no "Sealed", the countdown starts again, and the owner is told why.
-            Toast.makeText(act, "ODIN'S VAULT couldn't lock the phone: $err", Toast.LENGTH_LONG).show()
-            restore()
-            schedule()
+            // Honest failure: the phone did NOT lock. The Vault gate still holds the launcher.
+            Toast.makeText(act, "ODIN'S VAULT couldn't lock the phone: $err. The Vault code is still required.", Toast.LENGTH_LONG).show()
             return
         }
-        // Android accepted the request; confirm the keyguard actually came up.
-        val g = machine.generation
+        // Android accepted; check the keyguard really came up (some phones ignore it in special modes).
         handler.postDelayed({
-            if (machine.state == VaultState.SEALED && machine.generation == g && !VaultSystem.keyguardLocked(act) &&
-                act.hasWindowFocus()) {
-                Toast.makeText(act, "ODIN'S VAULT: Android accepted the lock but the phone didn't lock", Toast.LENGTH_LONG).show()
-                machine.unlocked(now()); restore(); schedule()
-            }
+            if (!VaultSystem.keyguardLocked(act) && act.hasWindowFocus())
+                Toast.makeText(act, "Android accepted the lock but the phone didn't lock. The Vault code is still required.", Toast.LENGTH_LONG).show()
         }, 2500)
     }
 

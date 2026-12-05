@@ -71,7 +71,7 @@ class GameBall(private val ctx: Context, private val apps: () -> List<AppInfo>) 
 
     // ------------------------------------------------------------------ the ball
     fun attach() {
-        if (ball != null || !s.gameBall || !canShow()) return
+        if (ball != null || !s.gameBall || !canShow() || VaultGate.required(ctx)) return
         val c = winCtx()
         val w = c.getSystemService(WindowManager::class.java) ?: return
         val f = FrameLayout(c).apply {

@@ -295,6 +295,8 @@ class SettingsActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         HighRefresh.apply(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         s = Settings(this)
@@ -378,6 +380,8 @@ class SettingsActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         visible = true
         // The tools bar turns into ✕ while you're in here; tapping it closes Settings.
         ToolsBar.settingsMode { finish() }
@@ -1287,7 +1291,6 @@ class SettingsActivity : Activity() {
     @Deprecated("Classic result API is fine here")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (VaultSystem.onActivityResult(requestCode, resultCode)) return
         if (requestCode == REQ_VAULT_ADMIN || requestCode == REQ_VAULT_LOCKSET || requestCode == REQ_VAULT_BIO) {
             // Re-read what Android now reports (permission granted? screen lock set?).
             VaultSystem.changed?.invoke(); rebuild(); return
@@ -1512,17 +1515,17 @@ class SettingsActivity : Activity() {
 
     // ================================================================ ODIN'S VAULT settings
 
+    private fun toast(t: String) = android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
+
     /**
-     * Sensitive Vault changes need a fresh Android authentication (biometric or device credential).
-     * Only a real success applies the change; cancel/failure rebuilds the page so nothing changes.
-     * Before any screen lock exists there is nothing to authenticate against, so changes apply directly.
+     * Sensitive Vault changes need the EXISTING independent Vault code (never Android's PIN/biometric).
+     * Cancel or a wrong code leaves everything unchanged. Before any Vault code exists (setup required)
+     * there is nothing to check against, so changes apply directly.
      */
-    private fun vaultAuth(title: String, enabling: Boolean = false, apply: () -> Unit) {
-        val need = VaultSystem.deviceSecure(this) && (s.vaultEnabled || enabling)
-        if (!need) { apply(); rebuild(); return }
-        VaultSystem.verify(this, title, REQ_VAULT_AUTH) { ok, why ->
-            if (ok) apply()
-            else android.widget.Toast.makeText(this, "Not changed: ${why ?: "authentication cancelled"}", android.widget.Toast.LENGTH_SHORT).show()
+    private fun vaultAuth(title: String, @Suppress("UNUSED_PARAMETER") enabling: Boolean = false, apply: () -> Unit) {
+        if (!VaultGate.enrolled(this)) { apply(); rebuild(); return }
+        VaultDialogs.check(this, title) { ok ->
+            if (ok) apply() else toast("Not changed")
             rebuild()
         }
     }
@@ -1533,9 +1536,26 @@ class SettingsActivity : Activity() {
         return VaultState.READY
     }
 
+    private fun vaultShowCode(code: String) {
+        val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        d.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(24), dp(24), dp(24)); setBackgroundColor(0xFF050506.toInt()) }
+        col.addView(TextView(this).apply { text = "New recovery code"; setTextColor(Color.WHITE); textSize = 24f; gravity = Gravity.CENTER })
+        col.addView(subtitle("Write it down and keep it away from this phone. The old code no longer works. It won't be shown again.").apply { gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) })
+        col.addView(TextView(this).apply { text = code; setTextColor(Color.WHITE); textSize = 22f; typeface = Typeface.MONOSPACE; gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(24) })
+        col.addView(TextView(this).apply { text = "I've written it down"; setTextColor(Color.BLACK); textSize = 16f; gravity = Gravity.CENTER
+            background = GradientDrawable().apply { cornerRadius = dp(24).toFloat(); setColor(Color.WHITE) }
+            setOnClickListener { d.dismiss() } }, LinearLayout.LayoutParams(MATCH_PARENT, dp(52)).apply { topMargin = dp(28) })
+        d.setContentView(col); d.setCancelable(false); d.show()
+    }
+
     private fun buildVault(head: LinearLayout) {
         val st = vaultStatus()
         val ready = VaultSystem.readiness(this)
+        val rs = VaultGate.recordState(this)
+        val rec = VaultGate.record(this)
         // Status header: orb + state.
         val hdr = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -1545,28 +1565,35 @@ class SettingsActivity : Activity() {
             LinearLayout.LayoutParams(dp(96), dp(96)))
         val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
         ht.addView(TextView(this).apply {
-            text = st.label; setTextColor(Color.WHITE); textSize = 24f
+            text = if (st == VaultState.READY) "Watching" else st.label; setTextColor(Color.WHITE); textSize = 24f
             typeface = Typeface.create("sans-serif-light", Typeface.NORMAL)
         })
         ht.addView(subtitle(when (st) {
             VaultState.DISABLED -> "Off. Your phone locks only the way Android normally does."
             VaultState.SETUP_REQUIRED -> buildString {
                 append("Needs: ")
-                append(listOfNotNull(if (!ready.deviceSecure) "a screen lock" else null,
-                    if (!ready.lockAuthorized) "the lock permission" else null).joinToString(" and "))
-                append(". Until then nothing is protected.")
+                append(listOfNotNull(if (!ready.vaultCode) "a Vault code" else null,
+                    if (!ready.deviceSecure) "a phone screen lock" else null,
+                    if (!ready.lockAuthorized) "the lock permission" else null).joinToString(", "))
+                append(". Until then the Vault isn't protecting anything.")
             }
-            else -> "Watching starts whenever the Home Screen is in front. Total time until lock: " +
-                VaultTiming.format(s.vaultActivateSec + s.vaultWarningSec) + "."
+            else -> "Two separate steps: your phone's own unlock, then your Vault code before Home appears. " +
+                "Total time until lock: " + VaultTiming.format(s.vaultActivateSec + s.vaultWarningSec) + "."
         }))
         hdr.addView(ht, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addRow(head, hdr)
-        toggle(head, "Enable Vault", "Locks the phone after the Home Screen sits unused. Home Screen only: an open app or game never starts it.",
-            s.vaultEnabled) { on ->
-            vaultAuth(if (on) "Turn on ODIN'S VAULT" else "Turn off ODIN'S VAULT", enabling = on) { s.vaultEnabled = on }
+        toggle(head, "Enable Vault", "Home Screen only. After the phone locks, Apple Launcher stays sealed until you enter your " +
+            "separate Vault code — even if someone knows your phone's PIN.", s.vaultEnabled) { on ->
+            if (on && rs != VaultRecordState.OK) {
+                // Explicit enrollment first; protection is claimed only once a Vault code exists.
+                VaultDialogs.setup(this) { ok -> if (ok) { s.vaultEnabled = true; toast("Vault code saved. ODIN'S VAULT is on.") }; rebuild() }
+            } else if (on) vaultAuth("Turn on ODIN'S VAULT") { s.vaultEnabled = true }
+            else vaultAuth("Turn off ODIN'S VAULT") { s.vaultEnabled = false; VaultGate.disabled(this) }
         }
+        if (s.vaultEnabled && !ready.vaultCode)
+            button(head, "Set Up Vault Code…", 0xFF0A84FF.toInt()) { VaultDialogs.setup(this) { rebuild() } }
         if (s.vaultEnabled && !ready.deviceSecure)
-            button(head, "Set a Screen Lock…", 0xFF0A84FF.toInt()) { VaultSystem.openScreenLockSetup(this, REQ_VAULT_LOCKSET) }
+            button(head, "Set a Phone Screen Lock…", 0xFF0A84FF.toInt()) { VaultSystem.openScreenLockSetup(this, REQ_VAULT_LOCKSET) }
         if (s.vaultEnabled && !ready.lockAuthorized)
             button(head, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
 
@@ -1581,55 +1608,94 @@ class SettingsActivity : Activity() {
             vaultAuth("Change ODIN'S VAULT warning") { s.vaultWarningSec = VaultTiming.clampWarning(k.toInt()) }
         }
         info(auto, "Total time until lock: ${VaultTiming.format(s.vaultActivateSec + s.vaultWarningSec)} of no touches on the Home Screen. " +
-            "The warning shows a countdown with Keep Unlocked. Leaving the Home Screen cancels it; coming back starts fresh. Turning the phone doesn't reset it.")
+            "The warning shows a countdown with Keep Unlocked. Leaving the Home Screen cancels it; coming back starts fresh. " +
+            "Every real phone lock (including the power button) also seals the Vault.")
 
-        // AUTHENTICATION (status + Android's own setup; the launcher never sees credentials)
+        // AUTHENTICATION — layer 2 (the Vault's own code) and layer 1 (Android's lock, status only)
         val auth = section("AUTHENTICATION")
-        info(auth, "Passcode / pattern: ${if (ready.deviceSecure) "Set" else "Not set"}")
-        button(auth, if (ready.deviceSecure) "Change in Android Security…" else "Set Up in Android Security…", 0xFF0A84FF.toInt()) {
+        info(auth, "Vault code: " + when (rs) {
+            VaultRecordState.OK -> "${rec?.kind?.label ?: "Set"} (separate from your phone's lock)"
+            VaultRecordState.NONE -> "Not set"
+            VaultRecordState.DAMAGED -> "Unavailable (damaged)"
+        })
+        if (rs == VaultRecordState.OK) {
+            button(auth, "Change Vault Code…", 0xFF0A84FF.toInt()) {
+                VaultDialogs.check(this, "Enter your current Vault code") { ok ->
+                    if (!ok) { toast("Not changed"); return@check }
+                    VaultDialogs.setup(this) { changed ->
+                        if (changed) { toast("Vault code changed. Enter the new code to continue."); VaultGate.blockIfRequired(this) } else rebuild()
+                    }
+                }
+            }
+            button(auth, "New Recovery Code…", 0xFF0A84FF.toInt()) {
+                VaultDialogs.check(this, "Enter your Vault code") { ok ->
+                    if (!ok) { toast("Not changed"); return@check }
+                    VaultGate.newRecoveryCode(this) { code -> if (code != null) vaultShowCode(code) else toast("Couldn't make a new code. Nothing was changed.") }
+                }
+            }
+        } else if (rs == VaultRecordState.NONE) {
+            button(auth, "Set Up Vault Code…", 0xFF0A84FF.toInt()) { VaultDialogs.setup(this) { rebuild() } }
+        }
+        info(auth, "Your Vault code is checked only by Apple Launcher. Android's screen lock can't be read or compared by apps, " +
+            "so pick something different. The recovery code you saved at setup is the way back in if you forget it.")
+        if (rs == VaultRecordState.OK) {
+            if (Build.VERSION.SDK_INT >= 28 && VaultGate.bioSupported(this)) {
+                toggle(auth, "Unlock Vault with Biometrics", "Optional. Strong biometrics only, tied to a hardware key. " +
+                    "Adding a new fingerprint or face to the phone switches this off until you turn it on again with your Vault code.",
+                    VaultGate.bioEnabled(this)) { on ->
+                    VaultDialogs.check(this, if (on) "Enter your Vault code to allow biometrics" else "Enter your Vault code") { ok ->
+                        if (!ok) { toast("Not changed"); rebuild(); return@check }
+                        if (on) VaultGate.bioEnable(this) { done, why -> toast(if (done) "Biometrics can now unlock the Vault" else "Biometrics not turned on: ${why ?: "cancelled"}"); rebuild() }
+                        else { VaultGate.bioDisable(this); rebuild() }
+                    }
+                }
+            } else info(auth, "Biometrics for the Vault: not available (needs a strong biometric set up on Android 9 or later). Use your Vault code.")
+            if (VaultGate.bioInvalidated) info(auth, "Biometrics were switched off because the phone's biometrics changed. Turn them on again with your Vault code.")
+        }
+        info(auth, "Phone screen lock (layer 1): ${if (ready.deviceSecure) "Set" else "Not set"} · Biometrics enrolled on the phone: ${VaultSystem.biometricStatus(this)}")
+        button(auth, if (ready.deviceSecure) "Phone Screen Lock Settings…" else "Set Up Phone Screen Lock…", 0xFF0A84FF.toInt()) {
             VaultSystem.openScreenLockSetup(this, REQ_VAULT_LOCKSET)
         }
-        info(auth, "Android has one primary screen lock (PIN, pattern or password). It's used to unlock and as the fallback for face and fingerprint.")
-        val bio = VaultSystem.biometricStatus(this)
-        info(auth, "Fingerprint: " + (if (VaultSystem.hasFingerprintHardware(this)) "Hardware present" else "No hardware") +
-            "\nFace: " + (if (VaultSystem.hasFaceHardware(this)) "Hardware present" else "Not reported by this phone") +
-            "\nBiometrics enrolled: $bio" +
-            "\n(Android doesn't say which biometric is enrolled, so the Vault doesn't guess.)")
-        button(auth, "Set Up Face or Fingerprint…", 0xFF0A84FF.toInt()) { VaultSystem.openBiometricSetup(this, REQ_VAULT_BIO) }
 
         // PRIVACY & SUPPORT
         val priv = section("PRIVACY & SUPPORT")
         toggle(priv, "Hide Private Previews", "While locked, the floating island and launcher previews stay off the lock screen.",
             s.vaultHidePreviews) { on -> vaultAuth("Change ODIN'S VAULT privacy") { s.vaultHidePreviews = on } }
         info(priv, "Lock capability: ${if (ready.lockAuthorized) "Allowed (device admin: lock the screen only)" else "Not allowed"}" +
-            "\nDevice credential: ${if (ready.deviceSecure) "Set" else "Not set"}" +
-            "\nEmergency access: System (Android's lock screen keeps Emergency call)")
+            "\nPhone screen lock: ${if (ready.deviceSecure) "Set" else "Not set"}" +
+            "\nVault code: ${if (rs == VaultRecordState.OK) "Set" else "Not set"} · Failed tries: ${VaultGate.failures(this)}" +
+            "\nEmergency access: System (Android's lock screen keeps Emergency call)" +
+            "\nScope: protects Apple Launcher (Home, widgets, Settings, search, StandBy, island controls) — not other apps, " +
+            "notifications or Android's own controls.")
         if (ready.lockAuthorized) button(priv, "Remove Lock Permission", 0xFFFF453A.toInt()) {
             vaultAuth("Remove ODIN'S VAULT lock permission") { VaultSystem.removeLockPermission(this) }
         } else button(priv, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
-        button(priv, "Test Vault", 0xFF0A84FF.toInt()) {
-            VaultIntro.show(this, s, REQ_VAULT_AUTH) { vaultLockNow() }
-        }
+        if (rs == VaultRecordState.OK) button(priv, "Test Vault Code", 0xFF0A84FF.toInt()) { VaultDialogs.test(this) }
         button(priv, "Lock Now", 0xFFFF9F0A.toInt()) {
             android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
                 .setTitle("Lock the phone now?")
-                .setMessage("Android locks the screen right away. Unlock with your normal screen lock.")
+                .setMessage("Android locks the screen right away. After you unlock the phone, Apple Launcher asks for your Vault code.")
                 .setPositiveButton("Lock Now") { _, _ -> vaultLockNow() }
                 .setNegativeButton("Cancel", null).show()
         }
+        info(priv, "Forgot both the Vault code and the recovery code? Android Settings › Apps › Apple Launcher › Storage › Clear storage " +
+            "resets the Vault (and the launcher's own settings). The Vault never unseals itself.")
 
         // APPEARANCE (trailing space keeps this title distinct from the main Appearance page's section)
         val look = section("APPEARANCE ")
         toggle(look, "Orb Animation", "The numeric orb turns slowly. Off (or Android's Remove animations): a still orb.",
             s.vaultOrbAnim) { s.vaultOrbAnim = it; rebuild() }
-        toggle(look, "Haptics", "A light tap when the warning appears and when you keep the phone unlocked.",
+        toggle(look, "Haptics", "A light tap when the warning appears, on a wrong code and when the Vault opens.",
             s.vaultHaptics) { s.vaultHaptics = it }
     }
 
     private fun vaultLockNow() {
+        // A durable Vault challenge first (so the gate holds even if Android refuses), then Android's lock.
+        if (s.vaultEnabled) VaultGate.arm(this)
         val err = VaultSystem.lockNow(this)
-        android.widget.Toast.makeText(this, if (err == null) "ODIN'S VAULT asked Android to lock" else "Couldn't lock: $err",
-            android.widget.Toast.LENGTH_LONG).show()
+        toast(if (err == null) "ODIN'S VAULT asked Android to lock" else "Couldn't lock the phone: $err" +
+            if (s.vaultEnabled && VaultGate.enrolled(this)) ". The Vault code is still required." else "")
+        if (s.vaultEnabled) VaultGate.blockIfRequired(this)
     }
 
     /** Custom inactivity time: 30 s, then 1–120 minutes. */

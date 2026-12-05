@@ -37,7 +37,7 @@ object VaultSystem {
     /** The keyguard is up right now (the phone is locked). */
     fun keyguardLocked(ctx: Context) = runCatching { km(ctx)?.isKeyguardLocked == true }.getOrDefault(false)
 
-    fun readiness(ctx: Context) = VaultReadiness(deviceSecure(ctx), lockAuthorized(ctx))
+    fun readiness(ctx: Context) = VaultReadiness(deviceSecure(ctx), lockAuthorized(ctx), VaultGate.enrolled(ctx))
 
     /** Android's "add device admin" screen with our explanation (the owner decides there). */
     fun requestLockPermission(act: Activity, req: Int) {
@@ -108,50 +108,7 @@ object VaultSystem {
         }
     }
 
-    // ------------------------------------------------------------ trusted authentication
-
-    private var pending: ((Boolean, String?) -> Unit)? = null
-    private var pendingReq = 0
-
-    /**
-     * Fresh system authentication before a sensitive Vault change. Android shows its own prompt
-     * (biometric or the device PIN/pattern/password). Only a real success callback counts; cancel,
-     * failure, lockout or an unavailable prompt all leave the setting unchanged. Nothing is stored.
-     */
-    fun verify(act: Activity, title: String, req: Int, onResult: (ok: Boolean, why: String?) -> Unit) {
-        if (!deviceSecure(act)) { onResult(false, "Set a screen lock first"); return }
-        if (Build.VERSION.SDK_INT >= 29) {
-            val b = android.hardware.biometrics.BiometricPrompt.Builder(act).setTitle(title)
-                .setSubtitle("ODIN'S VAULT · system authentication")
-            if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
-                android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
-                    android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-            else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
-            val prompt = runCatching { b.build() }.getOrElse { onResult(false, "Android's prompt isn't available"); return }
-            val ok = runCatching {
-                prompt.authenticate(android.os.CancellationSignal(), act.mainExecutor,
-                    object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                        override fun onAuthenticationSucceeded(r: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) =
-                            onResult(true, null)
-                        override fun onAuthenticationError(code: Int, msg: CharSequence?) = onResult(false, msg?.toString() ?: "Cancelled")
-                    })
-            }.isSuccess
-            if (!ok) onResult(false, "Android's prompt isn't available")
-            return
-        }
-        // Android 8–9: the system's "confirm your PIN/pattern/password" screen.
-        @Suppress("DEPRECATION")
-        val i = km(act)?.createConfirmDeviceCredentialIntent(title, "ODIN'S VAULT · system authentication")
-        if (i == null || runCatching { act.startActivityForResult(i, req) }.isFailure) { onResult(false, "Android's prompt isn't available"); return }
-        pending = onResult; pendingReq = req
-    }
-
-    /** Forward Activity.onActivityResult here; true if it was ours. */
-    fun onActivityResult(req: Int, resultCode: Int): Boolean {
-        val cb = pending ?: return false
-        if (req != pendingReq) return false
-        pending = null
-        cb(resultCode == Activity.RESULT_OK, if (resultCode == Activity.RESULT_OK) null else "Cancelled")
-        return true
-    }
+    // Note: Android's own authentication (BiometricPrompt with DEVICE_CREDENTIAL, confirm-credential)
+    // is deliberately NOT used as proof for the Vault. The Vault has its own independent credential
+    // (VaultGate / VaultCrypto); Android's PIN is never a fallback for it.
 }

@@ -91,7 +91,7 @@ class Sidebar(
     /** Show (or refresh) the edge handle. */
     fun attach() {
         detach()
-        if (!settings.sidebarOn || FloatHold.on) return
+        if (!settings.sidebarOn || FloatHold.on || VaultGate.required(act)) return
         val type = windowType()
         overApps = type != null && settings.sidebarOverApps
         if (!overApps && host == null) return
@@ -131,6 +131,7 @@ class Sidebar(
 
     fun open() {
         if (panelRoot != null) return
+        if (VaultGate.required(act)) { detach(); return }   // checked before acting, not only when drawn
         val w = wm ?: return
         val right = settings.sidebarRight
         var pinchRef: android.view.ScaleGestureDetector? = null

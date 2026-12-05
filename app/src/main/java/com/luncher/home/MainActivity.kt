@@ -397,8 +397,10 @@ class MainActivity : Activity() {
     /** Zoom the home screen in when the phone is unlocked. */
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
-            // Android reports the device unlocked: the Vault may unseal (it rechecks the keyguard itself).
-            vault?.unlockedNow()
+            // Android unlocked (layer 1). If Android had locked, the Vault gate is now armed: Home stays
+            // behind it until the separate Vault code is entered. Android's unlock never opens the Vault.
+            vault?.androidUnlocked()
+            if (VaultGate.required(this@MainActivity)) { showVaultGate(); return }
             if (!isActive && !isFinishing && vaultPrivacyOn()) mainHandler.postDelayed({ if (!isActive) runCatching { attachOverlayIsland() } }, 300)
             if (isActive || hasWindowFocus()) {
                 if (settings.ios("lockpage") && ::lockCover.isInitialized && !overlayOpen()) lockCover.show() else playUnlockZoom()
@@ -850,6 +852,8 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Direct routes (Home button, shortcuts, demo links) never act while the Vault gate is required.
+        if (vaultGateView != null || VaultGate.required(this)) { showVaultGate(); return }
         if (intent.getBooleanExtra("island_demo", false)) { root.postDelayed({ islandDemo.show() }, 350); return }
         goHome()
     }
@@ -934,7 +938,7 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Launcher handles back itself")
-    override fun onBackPressed() { Gilbert.panelClose?.let { it(); return }; goHome() }
+    override fun onBackPressed() { if (vaultGateView != null) return; Gilbert.panelClose?.let { it(); return }; goHome() }
 
     private val holo by lazy {
         HoloSettings(this, root) { (0 until root.childCount).map { root.getChildAt(it) } }
@@ -975,6 +979,9 @@ class MainActivity : Activity() {
         (::landscape.isInitialized && landscape.isShowing)
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        // Vault gate: touches go only to the gate. Authorization is re-checked before acting on any touch.
+        if (vaultGateView != null) return super.dispatchTouchEvent(ev)
+        if (ev.actionMasked == MotionEvent.ACTION_DOWN && VaultGate.required(this)) { showVaultGate(); return true }
         if (ev.actionMasked == MotionEvent.ACTION_DOWN || ev.actionMasked == MotionEvent.ACTION_MOVE) vault?.touch()
         // iPhone Duo: a swipe up from the bottom edge opens the Duo App Switcher (not the phone's Recents).
         if (::landscape.isInitialized && landscape.isShowing) landscape.noteTouch(ev)
@@ -1378,6 +1385,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        VaultGate.listeners -= vaultGateListener
         mainHandler.removeCallbacks(overlayKeeper)
         privacyWatch?.stop(); privacyWatch = null
         runCatching { getSystemService(android.hardware.display.DisplayManager::class.java).unregisterDisplayListener(rotationListener) }
@@ -1930,7 +1938,7 @@ class MainActivity : Activity() {
     private fun vaultPrivacyOn() = settings.vaultEnabled && settings.vaultHidePreviews
 
     /** The floating island must not appear above the keyguard while the Vault keeps previews private. */
-    private fun vaultBlocksOverlay() = vaultPrivacyOn() && VaultSystem.keyguardLocked(this)
+    private fun vaultBlocksOverlay() = VaultGate.required(this) || (vaultPrivacyOn() && VaultSystem.keyguardLocked(this))
 
     private fun setupVault() {
         vault = VaultController(this, settings, mainHandler,
@@ -1944,18 +1952,63 @@ class MainActivity : Activity() {
                 if (::island.isInitialized) island.collapse(animate = false)
                 if (Motion.scale > 0f) content.animate().alpha(0.55f).setDuration(120).start()
             },
-            restore = { restoreAfterVault() })
+            gate = { showVaultGate() })
         VaultSystem.changed = { mainHandler.post { vault?.sync() } }
+        VaultGate.watchScreen(this)
+        VaultGate.listeners += vaultGateListener
+        if (VaultGate.required(this)) showVaultGate()
         ContextCompat.registerReceiver(this, screenReceiver, IntentFilter(Intent.ACTION_SCREEN_OFF), ContextCompat.RECEIVER_NOT_EXPORTED)
     }
 
-    /** Android confirmed the unlock: the Home Screen comes back with a short, restrained fade/scale. */
-    private fun restoreAfterVault() {
-        content.animate().cancel()
-        if (Motion.scale <= 0f) { content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f; return }
-        content.alpha = 0f; content.scaleX = 0.98f; content.scaleY = 0.98f
-        content.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((220 * Motion.scale).toLong())
+    // ---------------- The independent Vault gate (layer 2, after Android's own unlock)
+
+    private var vaultGateView: VaultGateView? = null
+    private val vaultGateListener: () -> Unit = { if (VaultGate.required(this)) showVaultGate() }
+
+    /**
+     * Cover the whole launcher with the Vault gate. The launcher's root is made INVISIBLE (no drawing,
+     * no touches, hidden from accessibility), the over-apps island is removed, and the window is
+     * FLAG_SECURE so no screenshot/recents thumbnail shows Home. No system overlay, no Back/Home blocking.
+     */
+    private fun showVaultGate() {
+        if (vaultGateView != null || isFinishing || !::root.isInitialized) return
+        if (!VaultGate.required(this)) return
+        hideVaultWarning()
+        runCatching { detachOverlayIsland() }
+        if (::standBy.isInitialized) standBy.hide(immediate = true)
+        if (::landscape.isInitialized) landscape.hide(immediate = true)
+        if (::sideClock.isInitialized) sideClock.hide(immediate = true)
+        if (::island.isInitialized) island.collapse(animate = false)
+        root.animate().cancel()
+        root.visibility = View.INVISIBLE
+        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val g = VaultGateView(this, VaultGateView.Mode.GATE)
+        g.onPassed = { passVaultGate() }
+        findViewById<FrameLayout>(android.R.id.content).addView(g, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        vaultGateView = g
+        g.isFocusableInTouchMode = true; g.requestFocus()
+        g.appear()
+    }
+
+    /** Only after VaultGate reports a verified session: gate fades out, Home fades in (≈220 ms). */
+    private fun passVaultGate() {
+        val g = vaultGateView ?: return
+        if (VaultGate.required(this)) {
+            // Never reveal on anything but a verified session (e.g. re-locked meanwhile): fresh gate.
+            (g.parent as? android.view.ViewGroup)?.removeView(g); vaultGateView = null; showVaultGate(); return
+        }
+        vaultGateView = null
+        window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        content.animate().cancel(); content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f
+        root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        root.visibility = View.VISIBLE
+        val d = if (Motion.scale > 0f) (220 * Motion.scale).toLong() else 0L
+        root.alpha = 0f; root.scaleX = 0.98f; root.scaleY = 0.98f
+        root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(d)
             .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+        g.animate().alpha(0f).setDuration(d).withEndAction { (g.parent as? android.view.ViewGroup)?.removeView(g) }.start()
+        vault?.verifiedNow()
     }
 
     private fun vaultActivity(left: Int, gen: Int): IslandActivity {
@@ -2150,6 +2203,7 @@ class MainActivity : Activity() {
 
     // On the Home Screen the volume buttons show the side island instead of Android's slider.
     override fun onKeyDown(keyCode: Int, event: android.view.KeyEvent): Boolean {
+        if (vaultGateView != null) return super.onKeyDown(keyCode, event)
         // iPhone Duo page: the volume buttons show its own Controls (turned with the page).
         if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN) &&
             settings.duoVolumeKeys && ::landscape.isInitialized && landscape.volumeKey(if (keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP) 1 else -1)) return true

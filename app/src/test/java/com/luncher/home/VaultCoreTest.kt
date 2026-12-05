@@ -119,7 +119,7 @@ class VaultCoreTest {
         m.tick(30_000L, m.generation); m.tick(35_000L, m.generation)
         assertEquals(VaultState.LOCK_REQUESTED, m.state)
         m.lockResult(false, "admin revoked", 35_000L)
-        assertNotEquals(VaultState.SEALED, m.state)
+        assertNotEquals(VaultState.VAULT_REQUIRED, m.state)
         assertEquals(VaultState.WATCHING, m.state)
         assertEquals("admin revoked", m.lastLockError)
     }
@@ -128,10 +128,10 @@ class VaultCoreTest {
         val m = watching(30, 5, t0 = 0L)
         m.tick(30_000L, m.generation); m.tick(35_000L, m.generation)
         m.lockResult(true, null, 35_000L)
-        assertEquals(VaultState.SEALED, m.state)
+        assertEquals(VaultState.VAULT_REQUIRED, m.state)
         m.homeShown(40_000L)                 // e.g. activity resumed under the keyguard
-        assertEquals(VaultState.SEALED, m.state)
-        m.unlocked(60_000L)
+        assertEquals(VaultState.VAULT_REQUIRED, m.state)
+        m.verified(60_000L)
         assertEquals(VaultState.WATCHING, m.state)
         assertEquals(90_000L, m.warningAt)
     }
@@ -161,9 +161,9 @@ class VaultCoreTest {
         m.runUntil(1_000L + 70_000L)
         assertEquals(VaultState.LOCK_REQUESTED, m.state)
         m.lockResult(true, null, 71_000L)
-        assertEquals(VaultState.SEALED, m.state)
+        assertEquals(VaultState.VAULT_REQUIRED, m.state)
         m.homeHidden()                              // screen off
-        m.unlocked(200_000L)                        // Android: unlocked (controller rechecked keyguard)
+        m.verified(200_000L)                        // Android: unlocked (controller rechecked keyguard)
         assertEquals(VaultState.READY, m.state)
         m.homeShown(200_000L)                       // controller: launcher already in front
         assertEquals(VaultState.WATCHING, m.state)

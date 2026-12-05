@@ -12,6 +12,8 @@ import android.os.Bundle
 class GilbertShareActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // ODIN'S VAULT: no launcher screen opens while the independent Vault gate is required.
+        if (VaultGate.blockIfRequired(this)) return
         val uris = ArrayList<Uri>()
         @Suppress("DEPRECATION")
         when (intent?.action) {

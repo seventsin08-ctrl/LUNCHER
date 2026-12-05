@@ -212,6 +212,8 @@ class VoiceService : Service() {
     }
 
     private fun done(results: List<String>, command: Boolean) {
+        // ODIN'S VAULT: voice can't open the launcher's assistant or apps while the Vault code is required.
+        if (VaultGate.required(this)) return
         val all = results.map { it.lowercase() }
         if (!command) {
             all.firstOrNull()?.let { lastHeard = it; errors = 0 }
@@ -309,6 +311,7 @@ class VoiceService : Service() {
     }
 
     private fun showOverlay() {
+        if (VaultGate.required(this)) return
         overlay?.close()
         overlay = VoiceOverlay(this) { finishSoon(0) }.also { it.show() }
         playChime()
