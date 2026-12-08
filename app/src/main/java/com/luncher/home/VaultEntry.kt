@@ -258,6 +258,13 @@ class VaultGateView(private val act: Activity, private val mode: Mode, private v
 
     private val settings = Settings(act)
     private val orb = VaultOrbView(act).apply { animate = settings.vaultOrbAnim }
+
+    /** Decoration only: where the orb is on screen and its loop time, so the "Vault opened" finale can
+     *  continue it over Home. Null when the finale is off or the orb isn't the glass style. */
+    fun finaleOrb(): FloatArray? {
+        if (!settings.vaultFinale || !orb.glass || !orb.isShown) return null
+        val o = orb.screenOrb(); return floatArrayOf(o[0], o[1], o[2], orb.loopT)
+    }
     private val heading = TextView(act)
     private val sub = TextView(act)
     private val status = TextView(act)

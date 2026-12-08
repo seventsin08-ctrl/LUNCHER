@@ -858,6 +858,14 @@ class Settings(ctx: Context) {
     var vaultOrbAnim: Boolean
         get() = p.getBoolean("v_orb_anim", true)
         set(v) = put("v_orb_anim", v)
+    /** ODIN'S VAULT orb look: "glass" (glass swirl) or "numerals" (the original numeric orb). */
+    var vaultOrbStyle: String
+        get() = p.getString("v_orb_style", "glass") ?: "glass"
+        set(v) = put("v_orb_style", v)
+    /** ODIN'S VAULT: the orb's "Vault opened" finale over Home after a correct code. */
+    var vaultFinale: Boolean
+        get() = p.getBoolean("v_finale", true)
+        set(v) = put("v_finale", v)
     var vaultHaptics: Boolean
         get() = p.getBoolean("v_haptics", true)
         set(v) = put("v_haptics", v)

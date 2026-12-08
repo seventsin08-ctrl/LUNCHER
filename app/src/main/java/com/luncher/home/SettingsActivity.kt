@@ -1751,8 +1751,15 @@ class SettingsActivity : Activity() {
 
         // APPEARANCE (trailing space keeps this title distinct from the main Appearance page's section)
         val look = section("APPEARANCE ")
-        toggle(look, "Orb Animation", "The numeric orb turns slowly. Off (or Android's Remove animations): a still orb.",
+        segment(look, "Orb Style", listOf("glass" to "Glass Swirl", "numerals" to "Numerals"), s.vaultOrbStyle) {
+            s.vaultOrbStyle = it; rebuild()
+        }
+        toggle(look, "Orb Animation", "The orb moves: the glass swirl sways inside its sphere, or the numeric orb turns. " +
+            "Off (or Android's Remove animations): a still orb.",
             s.vaultOrbAnim) { s.vaultOrbAnim = it; rebuild() }
+        toggle(look, "Opening Animation", "After a correct Vault code the glass orb spins up, glows and dissolves into your Home screen. " +
+            "Glass Swirl style only. It starts only after the Vault has opened and never delays or changes the check.",
+            s.vaultFinale) { s.vaultFinale = it }
         toggle(look, "Haptics", "A light tap when the warning appears, on a wrong code and when the Vault opens.",
             s.vaultHaptics) { s.vaultHaptics = it }
     }

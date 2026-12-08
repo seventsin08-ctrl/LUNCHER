@@ -2096,6 +2096,8 @@ class MainActivity : Activity() {
             .setInterpolator(Motion.ease()).start()
         g.animate().alpha(0f).setDuration(d).withEndAction { (g.parent as? android.view.ViewGroup)?.removeView(g) }.start()
         vault?.verifiedNow()
+        // Decoration after the Vault has opened: the glass orb's finale over Home (Settings › ODIN'S VAULT).
+        runCatching { g.finaleOrb()?.let { o -> VaultFinaleView.play(window.decorView as android.view.ViewGroup, o[0], o[1], o[2], o[3]) } }
     }
 
     private fun vaultActivity(left: Int, gen: Int): IslandActivity {

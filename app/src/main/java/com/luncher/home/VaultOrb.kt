@@ -28,6 +28,20 @@ class VaultOrbView(ctx: Context) : View(ctx) {
     /** Turn the orb (Settings › ODIN'S VAULT › Orb animation, and Android's animation setting). */
     var animate = true
         set(v) { field = v; invalidate() }
+    /** Glass swirl look (Settings › ODIN'S VAULT › Orb Style); false = the original numeric orb. */
+    var glass = Settings(ctx).vaultOrbStyle == "glass"
+        set(v) { field = v; invalidate() }
+    private val glassOrb = GlassOrbRenderer(ctx.resources.displayMetrics.density)
+    /** Glass loop time (s) and extra turn, kept across pauses; read by the "Vault opened" finale. */
+    var loopT = 0f; private set
+    private var spinExtra = 0f
+
+    /** Orb centre (on screen) and radius, for the finale that continues this orb over Home. */
+    fun screenOrb(): FloatArray {
+        val l = IntArray(2); getLocationOnScreen(l)
+        return floatArrayOf(l[0] + width / 2f, l[1] + height / 2f, minOf(width, height) / 2f - maxOf(1f, resources.displayMetrics.density * 0.75f))
+    }
+
     var mode = Mode.REST
         set(v) { if (field != v) { field = v; modeAt = now() } ; invalidate() }
 
@@ -77,6 +91,7 @@ class VaultOrbView(ctx: Context) : View(ctx) {
     private fun moving() = animate && Motion.scale > 0f && isShown && windowVisibility == VISIBLE
 
     override fun onDraw(c: Canvas) {
+        if (glass) { drawGlass(c); return }
         val w = width.toFloat(); val h = height.toFloat()
         val cx = w / 2f; val cy = h / 2f
         val r = minOf(w, h) / 2f - rim.strokeWidth
@@ -122,6 +137,32 @@ class VaultOrbView(ctx: Context) : View(ctx) {
         c.save(); c.scale(g, g, cx, cy); c.drawCircle(cx, cy, r * 0.42f, glow); c.restore()
         c.drawCircle(cx, cy, r * 0.055f * (1f + 0.25f * gather), core)
         c.drawCircle(cx, cy, r, rim)
+        if (moving() || (mode != Mode.REST && since < 700f)) postInvalidateOnAnimation()
+    }
+
+    private fun drawGlass(c: Canvas) {
+        val w = width.toFloat(); val h = height.toFloat()
+        val r = minOf(w, h) / 2f - maxOf(1f, resources.displayMetrics.density * 0.75f)
+        if (r <= 0f) return
+        val t = now()
+        val since = (t - modeAt).toFloat()
+        if (moving()) {
+            if (lastFrame != 0L) {
+                val dt = (t - lastFrame).coerceIn(0L, 64L) / 1000f
+                loopT = (loopT + dt) % GlassOrbMotion.LOOP_S
+                // Verifying: the swirl turns on its own; opening: it spins up.
+                spinExtra += dt * when (mode) { Mode.VERIFY -> 3.2f; Mode.SUCCESS -> 9f; else -> 0f }
+            }
+            lastFrame = t
+        } else lastFrame = 0L
+        val light = when (mode) {
+            Mode.FOCUS -> (since / 300f).coerceIn(0f, 1f)
+            Mode.VERIFY -> 0.7f + 0.3f * sin(since / 650f * 2f * PI.toFloat())
+            Mode.SUCCESS -> 1f
+            Mode.REST -> 0f
+        }
+        val glow = if (mode == Mode.SUCCESS) (since / 260f).coerceIn(0f, 1f) * 0.75f else 0f
+        glassOrb.draw(c, w / 2f, h / 2f, r, loopT, spinExtra, light, glow)
         if (moving() || (mode != Mode.REST && since < 700f)) postInvalidateOnAnimation()
     }
 

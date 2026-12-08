@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        269 to listOf(
+            "ODIN'S VAULT has a new Glass Swirl orb: a black glass sphere with a glossy swirl that sways inside it on a seamless loop. It brightens while you type, turns while your code is checked, and spins up and glows when the code is right (Settings › ODIN'S VAULT › Appearance › Orb Style; the numeric orb is still there)",
+            "Opening Animation: after a correct Vault code, the glass orb carries on over your Home screen. It swells, glows and dissolves while a ring of light spreads out. It starts only after the Vault has opened and never delays the check (Settings › ODIN'S VAULT › Appearance)"
+        ),
         268 to listOf(
             "Search: the app list no longer slides over the “Siri Suggestions” heading when Search opens. It always starts at the top, clean, and the suggestions glide up one after another (Settings › iPhone Features › Search · Focus · Extras › Search Glide-In)",
             "Apple Fluid Motion (Settings › Animations & Gestures, on by default): every spring and transition in the launcher now uses Apple-style motion — springs described the way Apple does (response and damping) and Apple's soft ease-out curve — and the screen runs at its fastest refresh rate for the smoothest frames"
