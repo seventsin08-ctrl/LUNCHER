@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        266 to listOf(
+            "Spatial Wallpaper: no more grey outline beside the subject. The cut-out now takes the subject's dark rim with it, and the background is cleared further around it than the layers ever move apart, so no leftover edge shows as you tilt",
+            "Spatial Wallpaper: no more soft blobs above and below the photo. When a photo doesn't fill the screen, the space is filled with a smooth gradient of the photo's own edge colours instead of a blurred copy. Your Depth, Smoothness and Drift settings and the motion stay as they are"
+        ),
         265 to listOf(
             "Spatial Wallpaper: fixed the grey smudges at the sides. With Extend on, the blurred fill came from the whole photo, so the subject's glow showed through the faded edges. Photos that nearly fit the screen now simply fill it, and the fill is made from the background only",
             "Spatial Wallpaper: Pop-Out Subject now also works with Extend on (before, Extend quietly turned it off)",

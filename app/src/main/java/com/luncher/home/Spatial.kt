@@ -106,7 +106,7 @@ class SpatialImageView(ctx: Context) : View(ctx) {
     /** Called once the subject layers are ready (true) or the photo has no clear subject (false). */
     var onLayers: ((Boolean) -> Unit)? = null
     var filter: ColorFilter? = null
-        set(v) { field = v; paint.colorFilter = v; blurPaint.colorFilter = v; invalidate() }
+        set(v) { field = v; paint.colorFilter = v; blurPaint.colorFilter = v; edgePaint.colorFilter = v; invalidate() }
     var spatial = true
         set(v) { field = v; updateListening(); invalidate() }
     /** 0..1.5 strength of the 3D effect. */
@@ -156,7 +156,13 @@ class SpatialImageView(ctx: Context) : View(ctx) {
         val r = DepthMask.estimate(px, sw, sh)
         if (!r.subject) return null
         fun alphaBitmap(a: IntArray): Bitmap = Bitmap.createBitmap(IntArray(a.size) { (a[it].coerceIn(0, 255) shl 24) }, sw, sh, Bitmap.Config.ARGB_8888)
-        val maskSmall = alphaBitmap(r.alpha)
+        val hard = BooleanArray(r.alpha.size) { r.alpha[it] > 40 }
+        // The cut-out takes a little of what's around the subject too (its dark rim, contact shadow),
+        // so nothing of the subject is left behind on the background — no ghost outline when it moves.
+        val rim = max(2, min(sw, sh) / 32)
+        val fgHard = DepthMask.dilate(hard, sw, sh, rim)
+        val fgAlpha = DepthMask.blur(DepthMask.blur(IntArray(fgHard.size) { if (fgHard[it]) 255 else 0 }, sw, sh, max(1, rim / 2)), sw, sh, max(1, rim / 2))
+        val maskSmall = alphaBitmap(fgAlpha)
         val mask = Bitmap.createScaledBitmap(maskSmall, b.width, b.height, true)
         val dst = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
         // Subject: the photo, kept only where the mask says "in front".
@@ -164,8 +170,11 @@ class SpatialImageView(ctx: Context) : View(ctx) {
         Canvas(fg).apply { drawBitmap(b, 0f, 0f, null); drawBitmap(mask, 0f, 0f, dst) }
         // Background: where the subject was, a soft fill from its surroundings, so no ghost shows
         // when the subject moves aside.
-        val grown = alphaBitmap(DepthMask.blur(DepthMask.blur(r.alpha.map { if (it > 40) 255 else 0 }.toIntArray(), sw, sh, max(2, sw / 30)), sw, sh, max(2, sw / 30)))
-        val fill = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(blurBase(px, r.alpha, sw, sh), max(1, sw / 6), max(1, sh / 6), true), b.width, b.height, true)
+        // The cleared area reaches past the subject by more than the furthest the layers ever move apart.
+        val clearHard = DepthMask.dilate(hard, sw, sh, max(4, min(sw, sh) / 9))
+        val clearA = IntArray(clearHard.size) { if (clearHard[it]) 255 else 0 }
+        val grown = alphaBitmap(DepthMask.blur(DepthMask.blur(clearA, sw, sh, max(2, sw / 30)), sw, sh, max(2, sw / 30)))
+        val fill = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(blurBase(px, clearA, sw, sh), max(1, sw / 6), max(1, sh / 6), true), b.width, b.height, true)
         val fillMasked = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
         Canvas(fillMasked).apply { drawBitmap(fill, 0f, 0f, null); drawBitmap(Bitmap.createScaledBitmap(grown, b.width, b.height, true), 0f, 0f, dst) }
         val bg = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
@@ -250,6 +259,27 @@ class SpatialImageView(ctx: Context) : View(ctx) {
         return d > 0f || kotlin.math.abs(tx - ax) > 0.0015f || kotlin.math.abs(ty - ay) > 0.0015f
     }
 
+    private var edgeFrom: Bitmap? = null
+    private var edgeColors = intArrayOf(0, 0, 0, 0)
+    private val edgePaint = Paint()
+    private fun drawEdgeBackdrop(c: Canvas, src: Bitmap, w: Float, h: Float) {
+        if (edgeFrom !== src) {
+            edgeFrom = src
+            val t = Bitmap.createScaledBitmap(src, 24, 24, true)
+            fun avg(x0: Int, y0: Int, x1: Int, y1: Int): Int {
+                var r = 0; var g = 0; var bl = 0; var n = 0
+                for (y in y0 until y1) for (x in x0 until x1) { val v = t.getPixel(x, y); r += (v shr 16) and 255; g += (v shr 8) and 255; bl += v and 255; n++ }
+                return (0xFF shl 24) or ((r / n) shl 16) or ((g / n) shl 8) or (bl / n)
+            }
+            edgeColors = intArrayOf(avg(0, 0, 24, 2), avg(0, 22, 24, 24), avg(0, 0, 2, 24), avg(22, 0, 24, 24))
+        }
+        edgePaint.shader = LinearGradient(0f, 0f, 0f, h, edgeColors[0], edgeColors[1], Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, edgePaint)
+        edgePaint.shader = LinearGradient(0f, 0f, w, 0f, intArrayOf(edgeColors[2] and 0x00FFFFFF or 0x66000000, 0, edgeColors[3] and 0x00FFFFFF or 0x66000000),
+            floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP)
+        c.drawRect(0f, 0f, w, h, edgePaint)
+    }
+
     /** Draws [bm] as if it were the photo at (left, top) × [scale] (layers may be smaller copies). */
     private fun drawAs(c: Canvas, bm: Bitmap, b: Bitmap, left: Float, top: Float, scale: Float, p: Paint) {
         c.save()
@@ -298,7 +328,9 @@ class SpatialImageView(ctx: Context) : View(ctx) {
             scale = min(w / b.width, h / b.height) * (1f + (zoom - 1f) * 0.5f)
             // Backdrop: a soft, blurred copy of the BACKGROUND only (the subject is taken out first),
             // so no glow of the subject appears beside the photo.
-            drawCover(canvas, blurredCopy(back), w, h, zoom, tpx * 0.5f + shiftX, tpy * 0.5f, blurPaint)
+            // Backdrop: the photo's own edge colours as one smooth gradient (top → bottom, left → right
+            // blended). No blurred copy, so no blobs or glows can appear around the picture.
+            drawEdgeBackdrop(canvas, back, w, h)
         } else scale = max(w / b.width, h / b.height) * zoom
         val dw = b.width * scale; val dh = b.height * scale
         val baseL = (w - dw) / 2f; val baseT = (h - dh) / 2f
