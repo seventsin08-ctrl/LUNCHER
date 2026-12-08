@@ -701,6 +701,14 @@ class Settings(ctx: Context) {
     var wallpaperDepthAmount: Int
         get() = p.getInt("s_wall_depth_amt", 60)
         set(v) = put("s_wall_depth_amt", v.coerceIn(0, 100))
+    /** Spatial motion: how softly the picture follows the phone (0 = snappy, 100 = silky). */
+    var wallpaperSmooth: Int
+        get() = p.getInt("s_wall_smooth", 55)
+        set(v) = put("s_wall_smooth", v.coerceIn(0, 100))
+    /** Spatial motion: slow floating drift even while the phone is still (0 = off). */
+    var wallpaperDrift: Int
+        get() = p.getInt("s_wall_drift", 30)
+        set(v) = put("s_wall_drift", v.coerceIn(0, 100))
     /** Apps and widgets float a little above the wallpaper as you tilt the phone. */
     var floatingHome: Boolean
         get() = p.getBoolean("s_float_home", true)

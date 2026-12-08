@@ -81,6 +81,14 @@ object Tilt : SensorEventListener {
     override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 }
 
+/** Frame-rate independent smoothing for the spatial motion (unit-tested). */
+object SpatialMotion {
+    /** Time constant (s) for a smoothness of 0..1: 0.05 s (snappy) to 0.55 s (silky). */
+    fun tau(smooth: Float) = 0.05f + smooth.coerceIn(0f, 1f) * 0.5f
+    fun follow(cur: Float, target: Float, dt: Float, smooth: Float): Float =
+        cur + (target - cur) * (1f - kotlin.math.exp(-dt / tau(smooth)))
+}
+
 /**
  * Draws a photo with a "spatial scene" effect: it tilts in 3D, shifts with parallax and
  * catches a moving glare as you move the phone. Optional "extend" fills empty space
@@ -205,8 +213,10 @@ class SpatialImageView(ctx: Context) : View(ctx) {
         super.onDetachedFromWindow()
     }
 
+    private var blurredFrom: Bitmap? = null
     private fun blurredCopy(b: Bitmap): Bitmap {
-        blurred?.let { return it }
+        if (blurredFrom === b) blurred?.let { return it }
+        blurredFrom = b
         // Cheap, smooth blur: shrink a lot, then let bitmap filtering scale it back up.
         val w = max(1, b.width / 24); val h = max(1, b.height / 24)
         val small = Bitmap.createScaledBitmap(b, w, h, true)
@@ -215,12 +225,47 @@ class SpatialImageView(ctx: Context) : View(ctx) {
         return mid
     }
 
+    /** 0..1: how softly the picture follows the phone (higher = slower, silkier). */
+    var smoothness = 0.55f
+    /** 0..1: a slow floating motion even when the phone is still (0 = off). */
+    var drift = 0.35f
+    /** Every frame's smoothed motion (-1..1 each way), e.g. for the floating Home Screen. */
+    var onMotion: ((Float, Float) -> Unit)? = null
+    private var ax = 0f
+    private var ay = 0f
+    private var lastFrame = 0L
+    private val t0 = System.nanoTime()
+
+    /** Spring-smoothed tilt (+ drift). Returns true while still moving (keeps animating). */
+    private fun stepMotion(): Boolean {
+        val now = System.nanoTime()
+        val dt = if (lastFrame == 0L) 0.016f else ((now - lastFrame) / 1e9f).coerceIn(0.001f, 0.1f)
+        lastFrame = now
+        val t = (now - t0) / 1e9f
+        val d = drift.coerceIn(0f, 1f)
+        val tx = (Tilt.x + d * 0.22f * kotlin.math.sin(t * 0.42f)).coerceIn(-1f, 1f)
+        val ty = (Tilt.y + d * 0.16f * kotlin.math.sin(t * 0.31f + 1.3f)).coerceIn(-1f, 1f)
+        ax = SpatialMotion.follow(ax, tx, dt, smoothness); ay = SpatialMotion.follow(ay, ty, dt, smoothness)
+        onMotion?.invoke(ax, ay)
+        return d > 0f || kotlin.math.abs(tx - ax) > 0.0015f || kotlin.math.abs(ty - ay) > 0.0015f
+    }
+
+    /** Draws [bm] as if it were the photo at (left, top) × [scale] (layers may be smaller copies). */
+    private fun drawAs(c: Canvas, bm: Bitmap, b: Bitmap, left: Float, top: Float, scale: Float, p: Paint) {
+        c.save()
+        c.translate(left, top)
+        c.scale(scale * b.width / bm.width, scale * b.height / bm.height)
+        c.drawBitmap(bm, 0f, 0f, p)
+        c.restore()
+    }
+
     override fun onDraw(canvas: Canvas) {
         val b = bitmap ?: return
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0f || h <= 0f) return
-        val tx = if (spatial) Tilt.x * depth else 0f
-        val ty = if (spatial) Tilt.y * depth else 0f
+        if (spatial) { if (stepMotion()) postInvalidateOnAnimation() } else { ax = 0f; ay = 0f; lastFrame = 0L }
+        val tx = if (spatial) ax * depth else 0f
+        val ty = if (spatial) ay * depth else 0f
         val rotating = spatial && rotate3d
 
         // Furthest the picture can move in each direction; zoom so it always covers the view.
@@ -239,35 +284,45 @@ class SpatialImageView(ctx: Context) : View(ctx) {
             m.postTranslate(w / 2f, h / 2f)
             canvas.concat(m)
         }
-        val px = -tx * w * 0.045f + shiftX
-        val py = -ty * h * 0.045f
+        val tpx = -tx * w * 0.045f
+        val tpy = -ty * h * 0.045f
+        val layers = layered && spatial && fgLayer != null && bgLayer != null
+        val back = if (layers) bgLayer!! else b
 
-        if (extend) {
-            // Blurred fill behind, then the photo fitted on top with softly faded edges.
-            drawCover(canvas, blurredCopy(b), w, h, zoom, px * 0.6f, py * 0.6f, blurPaint)
-            val fit = min(w / b.width, h / b.height) * (1f + (zoom - 1f) * 0.5f)
-            val dw = b.width * fit; val dh = b.height * fit
-            val left = (w - dw) / 2f + px; val top = (h - dh) / 2f + py
-            val layer = canvas.saveLayer(left, top, left + dw, top + dh, null)
-            canvas.save()
-            canvas.translate(left, top)
-            canvas.scale(fit, fit)
-            canvas.drawBitmap(b, 0f, 0f, paint)
-            canvas.restore()
-            featherEdges(canvas, left, top, dw, dh)
+        // Extend only when the photo's shape really differs from the screen; a photo that (nearly)
+        // fits is simply filled edge to edge — no blurred strips at the sides.
+        val aspectGap = kotlin.math.abs((b.width.toFloat() / b.height) / (w / h) - 1f)
+        val fitMode = extend && aspectGap > 0.12f
+        val scale: Float
+        if (fitMode) {
+            scale = min(w / b.width, h / b.height) * (1f + (zoom - 1f) * 0.5f)
+            // Backdrop: a soft, blurred copy of the BACKGROUND only (the subject is taken out first),
+            // so no glow of the subject appears beside the photo.
+            drawCover(canvas, blurredCopy(back), w, h, zoom, tpx * 0.5f + shiftX, tpy * 0.5f, blurPaint)
+        } else scale = max(w / b.width, h / b.height) * zoom
+        val dw = b.width * scale; val dh = b.height * scale
+        val baseL = (w - dw) / 2f; val baseT = (h - dh) / 2f
+
+        // Background plane.
+        val far = if (layers) 0.6f else 1f
+        val bl = baseL + tpx * far + shiftX; val bt = baseT + tpy * far
+        if (fitMode) {
+            val layer = canvas.saveLayer(bl, bt, bl + dw, bt + dh, null)
+            drawAs(canvas, back, b, bl, bt, scale, paint)
+            featherEdges(canvas, bl, bt, dw, dh, dw < w - 1f, dh < h - 1f)
             canvas.restoreToCount(layer)
-        } else if (layered && spatial && fgLayer != null && bgLayer != null) {
-            // Three depths: the background drifts one way, the subject the other and sits a little
-            // closer (bigger), with a soft shadow that slides away from the tilt like real light.
-            val far = 0.6f; val nearK = 0.8f
-            val tpx = px - shiftX
-            drawCover(canvas, bgLayer!!, w, h, zoom, tpx * far + shiftX, py * far, paint)
-            val ox = -tpx * nearK + shiftX * 1.3f; val oy = -py * nearK
-            shadowPaint.alpha = 110
-            drawCover(canvas, shadowLayer!!, w, h, zoom * 1.035f, ox + w * 0.02f + tx * w * 0.02f, oy + h * 0.018f + ty * h * 0.012f, shadowPaint)
-            drawCover(canvas, fgLayer!!, w, h, zoom * 1.035f, ox, oy, paint)
-        } else {
-            drawCover(canvas, b, w, h, zoom, px, py, paint)
+        } else drawAs(canvas, back, b, bl, bt, scale, paint)
+
+        if (layers) {
+            // The subject floats in front: it moves the other way, sits a touch closer (bigger) and
+            // casts a soft shadow that slides away from the light as you tilt.
+            val pop = 1.035f
+            val fs = scale * pop
+            val fl = (w - b.width * fs) / 2f - tpx * 0.8f + shiftX * 1.3f
+            val ft = (h - b.height * fs) / 2f - tpy * 0.8f
+            shadowPaint.alpha = 105
+            drawAs(canvas, shadowLayer!!, b, fl + w * 0.018f + tx * w * 0.02f, ft + h * 0.016f + ty * h * 0.012f, fs, shadowPaint)
+            drawAs(canvas, fgLayer!!, b, fl, ft, fs, paint)
         }
 
         if (spatial) {
@@ -288,17 +343,21 @@ class SpatialImageView(ctx: Context) : View(ctx) {
     }
 
     /** Fade the photo's borders into the blurred fill so no hard edge shows. */
-    private fun featherEdges(c: Canvas, l: Float, t: Float, w: Float, h: Float) {
-        val fx = w * 0.14f; val fy = h * 0.14f
+    private fun featherEdges(c: Canvas, l: Float, t: Float, w: Float, h: Float, sides: Boolean = true, ends: Boolean = true) {
+        val fx = if (sides) w * 0.1f else 0f; val fy = if (ends) h * 0.1f else 0f
         val opaque = 0xFF000000.toInt(); val clear = 0x00000000
-        fade.shader = LinearGradient(l, 0f, l + fx, 0f, opaque, clear, Shader.TileMode.CLAMP)
-        c.drawRect(l, t, l + fx, t + h, fade)
-        fade.shader = LinearGradient(l + w, 0f, l + w - fx, 0f, opaque, clear, Shader.TileMode.CLAMP)
-        c.drawRect(l + w - fx, t, l + w, t + h, fade)
-        fade.shader = LinearGradient(0f, t, 0f, t + fy, opaque, clear, Shader.TileMode.CLAMP)
-        c.drawRect(l, t, l + w, t + fy, fade)
-        fade.shader = LinearGradient(0f, t + h, 0f, t + h - fy, opaque, clear, Shader.TileMode.CLAMP)
-        c.drawRect(l, t + h - fy, l + w, t + h, fade)
+        if (fx > 0.5f) {
+            fade.shader = LinearGradient(l, 0f, l + fx, 0f, opaque, clear, Shader.TileMode.CLAMP)
+            c.drawRect(l, t, l + fx, t + h, fade)
+            fade.shader = LinearGradient(l + w, 0f, l + w - fx, 0f, opaque, clear, Shader.TileMode.CLAMP)
+            c.drawRect(l + w - fx, t, l + w, t + h, fade)
+        }
+        if (fy > 0.5f) {
+            fade.shader = LinearGradient(0f, t, 0f, t + fy, opaque, clear, Shader.TileMode.CLAMP)
+            c.drawRect(l, t, l + w, t + fy, fade)
+            fade.shader = LinearGradient(0f, t + h, 0f, t + h - fy, opaque, clear, Shader.TileMode.CLAMP)
+            c.drawRect(l, t + h - fy, l + w, t + h, fade)
+        }
     }
 
     private fun drawCover(c: Canvas, b: Bitmap, w: Float, h: Float, zoom: Float, px: Float, py: Float, p: Paint) {

@@ -42,3 +42,20 @@ class DepthMaskTest {
         assertEquals(0, r.alpha[0])
     }
 }
+
+class SpatialMotionTest {
+    @Test fun followIsSmoothAndFrameRateIndependent() {
+        // 60 fps vs 120 fps over the same half second end up in the same place.
+        var a = 0f; repeat(30) { a = SpatialMotion.follow(a, 1f, 1f / 60, 0.55f) }
+        var b = 0f; repeat(60) { b = SpatialMotion.follow(b, 1f, 1f / 120, 0.55f) }
+        assertEquals(a, b, 0.002f)
+        assertTrue(a in 0.5f..0.99f)   // eased, never a jump
+    }
+
+    @Test fun silkierIsSlowerThanSnappy() {
+        val snappy = SpatialMotion.follow(0f, 1f, 1f / 60, 0f)
+        val silky = SpatialMotion.follow(0f, 1f, 1f / 60, 1f)
+        assertTrue(snappy > silky)
+        assertTrue(silky > 0f)
+    }
+}

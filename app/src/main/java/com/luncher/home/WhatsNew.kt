@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        265 to listOf(
+            "Spatial Wallpaper: fixed the grey smudges at the sides. With Extend on, the blurred fill came from the whole photo, so the subject's glow showed through the faded edges. Photos that nearly fit the screen now simply fill it, and the fill is made from the background only",
+            "Spatial Wallpaper: Pop-Out Subject now also works with Extend on (before, Extend quietly turned it off)",
+            "Spatial motion: the scene now glides with a smooth spring on every frame, and your apps and widgets move with exactly the same motion. New in Settings › Wallpaper: Motion Smoothness (Snappy → Silky) and Gentle Drift (a slow float even while the phone is still; Off saves battery)"
+        ),
         264 to listOf(
             "Spatial Wallpaper: real depth. The launcher finds what's in front in your photo (right on the phone, nothing uploaded), cuts it out with soft edges and floats it above the background with its own shadow. Tilt the phone: the background drifts one way, the subject the other. Photos without a clear subject keep the plain depth effect",
             "New in Settings › Wallpaper (each can be turned off): Pop-Out Subject, a Depth slider, and Floating Home Screen — your apps and widgets hover slightly above the wallpaper as you tilt"

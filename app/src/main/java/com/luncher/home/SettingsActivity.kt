@@ -745,6 +745,9 @@ class SettingsActivity : Activity() {
             toggle(wall, "Pop-Out Subject", "Finds what's in front in your photo (on the phone) and floats it above the background " +
                 "with its own shadow. Photos without a clear subject keep the plain depth effect", s.wallpaperLayers) { s.wallpaperLayers = it }
             slider(wall, "Depth", 0, 100, s.wallpaperDepthAmount, { "$it%" }) { s.wallpaperDepthAmount = it }
+            slider(wall, "Motion Smoothness", 0, 100, s.wallpaperSmooth, { if (it < 25) "Snappy" else if (it < 70) "Smooth" else "Silky" }) { s.wallpaperSmooth = it }
+            slider(wall, "Gentle Drift", 0, 100, s.wallpaperDrift, { if (it == 0) "Off" else "$it%" }) { s.wallpaperDrift = it }
+            info(wall, "Gentle Drift keeps the scene floating slowly even when you hold the phone still. Turn it to Off to save battery.")
             toggle(wall, "Floating Home Screen", "Apps and widgets hover slightly above the wallpaper as you tilt", s.floatingHome) { s.floatingHome = it }
         }
 

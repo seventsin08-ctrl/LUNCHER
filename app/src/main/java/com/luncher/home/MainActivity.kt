@@ -1401,7 +1401,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         destroyed = true
-        if (floatListening) { Tilt.remove(floatListener); floatListening = false }
+        if (floatListening && ::spatialWall.isInitialized) { spatialWall.onMotion = null; floatListening = false }
         VaultGate.listeners -= vaultGateListener
         mainHandler.removeCallbacks(overlayKeeper)
         mainHandler.removeCallbacks(delayedAttach)
@@ -7648,18 +7648,22 @@ class MainActivity : Activity() {
     /** Spatial / extended wallpaper drawn by the launcher itself. */
     /** Floating Home Screen: the pages drift a few dp against the wallpaper's depth as you tilt. */
     private var floatListening = false
-    private val floatListener: () -> Unit = {
-        if (::pager.isInitialized) {
-            val k = dp(7) * (0.5f + settings.wallpaperDepthAmount / 100f)
-            pager.translationX = Tilt.x * k; pager.translationY = Tilt.y * k * 0.6f
-        }
-    }
     private fun syncFloatingHome() {
         val want = !destroyed && settings.floatingHome && settings.spatialWallpaper && settings.spatialWallpaperUri != null &&
             settings.wallpaperDepth && anim > 0f
-        if (want && !floatListening) { Tilt.add(this, floatListener); floatListening = true }
+        // Same spring-smoothed motion as the wallpaper, every frame, so icons and picture move as one scene.
+        if (want && !floatListening && ::spatialWall.isInitialized) {
+            spatialWall.onMotion = { mx, my ->
+                if (::pager.isInitialized) {
+                    val k = dp(7) * (0.5f + settings.wallpaperDepthAmount / 100f)
+                    pager.translationX = mx * k; pager.translationY = my * k * 0.6f
+                }
+            }
+            floatListening = true
+        }
         if (!want && floatListening) {
-            Tilt.remove(floatListener); floatListening = false
+            if (::spatialWall.isInitialized) spatialWall.onMotion = null
+            floatListening = false
             if (::pager.isInitialized) { pager.translationX = 0f; pager.translationY = 0f }
         }
     }
@@ -7678,6 +7682,8 @@ class MainActivity : Activity() {
         spatialWall.spatial = settings.wallpaperDepth && anim > 0f
         spatialWall.depth = 0.3f + settings.wallpaperDepthAmount / 100f * 1.1f
         spatialWall.layered = settings.wallpaperLayers
+        spatialWall.smoothness = settings.wallpaperSmooth / 100f
+        spatialWall.drift = settings.wallpaperDrift / 100f
         syncFloatingHome()
         spatialWall.rotate3d = false
         spatialWall.shiftRange = dp(16).toFloat()
