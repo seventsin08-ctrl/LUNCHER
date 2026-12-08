@@ -1241,6 +1241,18 @@ class SettingsActivity : Activity() {
                 "Long-press the handle and drag to move it up or down.")
         }
 
+        // ---------------- Hello screen
+        val hel = section("HELLO SCREEN")
+        segment(hel, "Hello Animation", listOf("logo" to "Logo Motion", "write" to "Handwritten"), s.helloStyle) { s.helloStyle = it }
+        info(hel, "Logo Motion: on white, a ring unwinds, a fruit sweeps in, a leaf circles it and lands on top, then “hello” " +
+            "appears. Handwritten: “hello” written in one pen stroke on slate.")
+        button(hel, "Play Hello Now", 0xFF0A84FF.toInt()) {
+            val host = window.decorView as android.widget.FrameLayout
+            var v: HelloView? = null
+            v = HelloView(this) { v?.let { host.removeView(it) } }
+            host.addView(v, android.widget.FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        }
+
         // ---------------- Reset (starts again with the "hello" setup screen)
         val hello = section("RESET")
         info(hello, "Reset puts the launcher back to how it was when you first installed it: layout, folders, widgets, " +

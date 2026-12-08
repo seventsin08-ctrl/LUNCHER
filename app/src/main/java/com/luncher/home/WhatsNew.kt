@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        267 to listOf(
+            "New hello animation — Logo Motion: on white, a thin ring with a slash unwinds, blocks sweep in a fruit, a bite pops out and becomes a leaf that circles the fruit and lands on its stem, then “hello” grows in underneath",
+            "Settings › Hello Screen: choose Logo Motion or the original Handwritten hello, and tap “Play Hello Now” to watch it any time"
+        ),
         266 to listOf(
             "Spatial Wallpaper: no more grey outline beside the subject. The cut-out now takes the subject's dark rim with it, and the background is cleared further around it than the layers ever move apart, so no leftover edge shows as you tilt",
             "Spatial Wallpaper: no more soft blobs above and below the photo. When a photo doesn't fill the screen, the space is filled with a smooth gradient of the photo's own edge colours instead of a blurred copy. Your Depth, Smoothness and Drift settings and the motion stay as they are"

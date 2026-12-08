@@ -26,6 +26,9 @@ import kotlin.math.roundToInt
  * pen stroke (like Apple's), then "Swipe up to begin" fades in. Swipe up or tap to start.
  */
 class HelloView(ctx: Context, private val onDone: () -> Unit) : FrameLayout(ctx) {
+    /** "logo" = Logo Motion on white (default), "write" = the handwritten hello on slate. */
+    private val logo = Settings(ctx).helloStyle == "logo"
+    private val motion: HelloLogoMotion? = if (logo) HelloLogoMotion(ctx) else null
     private fun dp(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
     private val writer = Writer(ctx)
@@ -44,13 +47,28 @@ class HelloView(ctx: Context, private val onDone: () -> Unit) : FrameLayout(ctx)
 
     init {
         isClickable = true
-        // Apple's hello background: slate blue-grey, lighter at the top.
-        background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(0xFF4A5363.toInt(), 0xFF2E3440.toInt(), 0xFF1B1F27.toInt()))
-        addView(writer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        if (motion != null) {
+            setBackgroundColor(Color.WHITE)
+            hint.setTextColor(0xFF6E6E73.toInt())
+            info.setTextColor(0xFF6E6E73.toInt())
+            (info.background as GradientDrawable).setStroke(dp(1).coerceAtLeast(1) + 1, 0xFF8E8E93.toInt())
+            addView(motion, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        } else {
+            // The handwritten hello: slate blue-grey, lighter at the top.
+            background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                intArrayOf(0xFF4A5363.toInt(), 0xFF2E3440.toInt(), 0xFF1B1F27.toInt()))
+            addView(writer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
         addView(hint, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.BOTTOM).apply { bottomMargin = dp(110) })
         addView(info, LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.END).apply { setMargins(0, 0, dp(26), dp(110)) })
-        post {
+        if (motion != null) post {
+            motion.onFinished = {
+                hint.translationY = dp(10).toFloat()
+                hint.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(EASE).start()
+                info.animate().alpha(1f).setDuration(600).start()
+            }
+            motion.play()
+        } else post {
             writer.write {
                 hint.translationY = dp(10).toFloat()
                 hint.animate().alpha(1f).translationY(0f).setDuration(600).setInterpolator(EASE).start()
@@ -78,7 +96,7 @@ class HelloView(ctx: Context, private val onDone: () -> Unit) : FrameLayout(ctx)
     fun finish() {
         if (finished) return
         finished = true
-        writer.stop()
+        writer.stop(); motion?.stop()
         animate().alpha(0f).translationY(-height * 0.35f).setDuration(420).setInterpolator(EASE).withEndAction { onDone() }.start()
     }
 

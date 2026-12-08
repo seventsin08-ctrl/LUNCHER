@@ -543,6 +543,10 @@ class Settings(ctx: Context) {
         set(v) = put("s_wake_gilbert", v)
 
     // ---- Hello screen
+    /** Hello animation: "logo" (Logo Motion on white) or "write" (handwritten hello on slate). */
+    var helloStyle: String
+        get() = p.getString("s_hello_style", "logo") ?: "logo"
+        set(v) = put("s_hello_style", v)
     var helloOnUnlock: Boolean
         get() = p.getBoolean("s_hello_unlock", false)
         set(v) = put("s_hello_unlock", v)
