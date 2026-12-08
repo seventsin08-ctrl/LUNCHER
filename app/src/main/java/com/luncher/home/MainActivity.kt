@@ -116,7 +116,7 @@ class MainActivity : Activity() {
         private const val REQ_WIDGET_CONFIGURE = 4102
         private const val WIDGET_HOST_ID = 1024
 
-        private val EASE = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+        private val EASE: android.view.animation.Interpolator get() = Motion.ease()
         private val SPRING = OvershootInterpolator(1.6f)
 
         /**
@@ -2093,7 +2093,7 @@ class MainActivity : Activity() {
         val d = if (Motion.scale > 0f) (220 * Motion.scale).toLong() else 0L
         root.alpha = 0f; root.scaleX = 0.98f; root.scaleY = 0.98f
         root.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(d)
-            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+            .setInterpolator(Motion.ease()).start()
         g.animate().alpha(0f).setDuration(d).withEndAction { (g.parent as? android.view.ViewGroup)?.removeView(g) }.start()
         vault?.verifiedNow()
     }
@@ -2207,7 +2207,7 @@ class MainActivity : Activity() {
                 if (Motion.scale > 0f) {
                     r.alpha = 0f; r.scaleX = 0.92f; r.scaleY = 0.92f
                     r.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration((220 * Motion.scale).toLong())
-                        .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                        .setInterpolator(Motion.ease()).start()
                 } else { r.alpha = 1f; r.scaleX = 1f; r.scaleY = 1f }
             }
         } else {
@@ -2963,7 +2963,12 @@ class MainActivity : Activity() {
             layoutManager = LinearLayoutManager(this@MainActivity)
             adapter = searchAdapter
             overScrollMode = View.OVER_SCROLL_NEVER
+            // Rows never fly between old and new places (that made them slide over the heading);
+            // the list is simply redrawn, and on opening the rows glide in (see cascadeSearchRows).
+            itemAnimator = null
+            clipToPadding = true; clipChildren = true
         }
+        searchResultsView = results
         searchOverlay.addView(results, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
 
         webRow = TextView(this).apply {
@@ -7029,14 +7034,36 @@ class MainActivity : Activity() {
 
     // ================================================================ search
 
+    private lateinit var searchResultsView: RecyclerView
+
+    /** Search opening: the heading, then each row, fades up 14 dp — 22 ms apart, Apple ease. */
+    private fun cascadeSearchRows() {
+        searchHeader.alpha = 0f; searchHeader.translationY = dp(10).toFloat()
+        searchHeader.animate().alpha(1f).translationY(0f).setStartDelay(dur(40)).setDuration(dur(300)).setInterpolator(EASE).start()
+        searchResultsView.post {
+            for (i in 0 until searchResultsView.childCount) {
+                val v = searchResultsView.getChildAt(i)
+                v.animate().cancel()
+                v.alpha = 0f; v.translationY = dp(14).toFloat()
+                v.animate().alpha(1f).translationY(0f).setStartDelay(dur(70L + 22L * i)).setDuration(dur(340))
+                    .setInterpolator(EASE).start()
+            }
+        }
+    }
+
     private fun openSearch() {
         if (::island.isInitialized) island.setSearching(true)
         ToolsBar.current?.setSearching(true)
         searchingNow = true; tapZone?.setHidden(true)
         updateGilbertMood()
         searchField.setText("")
+        // Start clean every time: nothing left over from the last search can shift the list.
+        searchExtras.removeAllViews()
+        calcRow.visibility = View.GONE
         filterSearch("")
+        searchResultsView.stopScroll(); searchResultsView.scrollToPosition(0)
         searchOverlay.visibility = View.VISIBLE
+        if (anim > 0f && settings.searchCascade) cascadeSearchRows()
         if (anim > 0f) {
             searchOverlay.alpha = 0f
             searchOverlay.translationY = -dp(30).toFloat()
@@ -8427,9 +8454,28 @@ class MainActivity : Activity() {
         applyIosSettings()
     }
 
+    /**
+     * Apple Fluid Motion: ask Android for the screen's fastest refresh rate (90/120 Hz phones) at the
+     * current resolution, so every animation gets the most frames. Off = Android's own choice.
+     */
+    private fun applyRefreshRate() {
+        runCatching {
+            val lp = window.attributes
+            val want = if (settings.appleMotion) {
+                @Suppress("DEPRECATION") val d = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+                val cur = d?.mode
+                d?.supportedModes?.filter { cur == null || (it.physicalWidth == cur.physicalWidth && it.physicalHeight == cur.physicalHeight) }
+                    ?.maxByOrNull { it.refreshRate }?.modeId ?: 0
+            } else 0
+            if (lp.preferredDisplayModeId != want) { lp.preferredDisplayModeId = want; window.attributes = lp }
+        }
+    }
+
     /** Re-read every iPhone feature switch (called after Settings change). */
     private fun applyIosSettings() {
         Motion.bouncy = settings.ios("spring")
+        Motion.fluid = settings.appleMotion
+        applyRefreshRate()
         Glass.shine = settings.ios("shine")
         if (::island.isInitialized) {
             island.splitOn = settings.ios("split")

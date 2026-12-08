@@ -50,7 +50,7 @@ class SideClock(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLayer(a
     var onUserClose: (() -> Unit)? = null
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).roundToInt()
-    private val spring = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val spring: android.view.animation.Interpolator get() = Motion.ease()
     private val updaters = ArrayList<() -> Unit>()
     private var page: View? = null
     private val tick = object : Runnable {

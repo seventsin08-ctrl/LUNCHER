@@ -43,7 +43,7 @@ class AppSwitcher(
     private var layer: FrameLayout? = null
     val isShowing: Boolean get() = layer != null
 
-    private val ease = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val ease: android.view.animation.Interpolator get() = Motion.ease()
     private fun dp(v: Int) = (v * ctx.resources.displayMetrics.density).roundToInt()
 
     fun show(entries: List<Entry>, animScale: Float, topInset: Int, bottomInset: Int) {

@@ -81,6 +81,8 @@ class AppListAdapter(
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val app = items[position]
+        // A reused row never keeps a half-finished entrance (invisible or offset).
+        holder.itemView.animate().cancel(); holder.itemView.alpha = 1f; holder.itemView.translationY = 0f
         holder.icon.setImageBitmap(app.icon)
         holder.label.text = app.label
         holder.itemView.setOnClickListener { onClick(app, holder.icon) }

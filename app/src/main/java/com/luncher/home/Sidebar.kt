@@ -342,7 +342,7 @@ class Sidebar(
             for ((i, v) in items.withIndex()) {
                 v.alpha = 0f; v.translationX = off * 0.35f; v.scaleX = 0.8f; v.scaleY = 0.8f
                 v.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f).setStartDelay(70L + i * 28L).setDuration(320)
-                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                    .setInterpolator(Motion.ease()).start()
             }
         }
         // Safety: never leave the panel stuck on screen.

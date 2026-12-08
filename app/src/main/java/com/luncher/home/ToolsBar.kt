@@ -317,7 +317,7 @@ class ToolsBar(private val ctx: Context) {
             // The tab morphs: a little spin as it turns into ✕ (or back into the arrow).
             bar.rotation = settings.toolsAngle - 90f
             bar.animate().rotation(settings.toolsAngle.toFloat()).setDuration(320)
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                .setInterpolator(Motion.ease()).start()
             bar.alpha = 0f; bar.scaleX = 0.7f; bar.scaleY = 0.7f
             bar.animate().alpha(1f).setDuration(220).start()
             Motion.scaleTo(bar, 1f, Motion.FLUID)
@@ -429,7 +429,7 @@ class ToolsBar(private val ctx: Context) {
                 rings.play()
             }
             if (style == "spin") { fan.rotation = -160f * inward; fan.animate().rotation(0f).setDuration(520)
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start() }
+                .setInterpolator(Motion.ease()).start() }
             if (style == "fade") {
                 fan.alpha = 0f; fan.scaleX = 0.92f; fan.scaleY = 0.92f
                 fan.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320).start()
@@ -585,7 +585,7 @@ class ToolsBar(private val ctx: Context) {
                 for ((i, v) in items.withIndex()) {
                     v.alpha = 0f; v.translationX = off * 0.35f; v.scaleX = 0.8f; v.scaleY = 0.8f
                     v.animate().alpha(1f).translationX(0f).scaleX(1f).scaleY(1f).setStartDelay(70L + i * 28L).setDuration(320)
-                        .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                        .setInterpolator(Motion.ease()).start()
                 }
             }
         }

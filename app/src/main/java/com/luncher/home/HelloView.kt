@@ -101,7 +101,7 @@ class HelloView(ctx: Context, private val onDone: () -> Unit) : FrameLayout(ctx)
     }
 
     companion object {
-        private val EASE = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+        private val EASE: android.view.animation.Interpolator get() = Motion.ease()
 
         /** "hello" as one continuous monoline pen stroke, drawn in a 800×340 box. */
         fun helloPath(): Path = Path().apply {

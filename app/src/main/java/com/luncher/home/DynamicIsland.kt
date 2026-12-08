@@ -646,7 +646,7 @@ class DynamicIsland(
         if (dir != 0 && Motion.scale > 0f) {
             row.translationX = dir * dp(46).toFloat(); row.alpha = 0f
             row.animate().translationX(0f).alpha(1f).setDuration((260 * Motion.scale).toLong())
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                .setInterpolator(Motion.ease()).start()
         }
     }
 
@@ -761,7 +761,7 @@ class DynamicIsland(
             if (slide != 0 && Motion.scale > 0f) {
                 inner.translationX = -slide * h * 0.6f; inner.alpha = 0f
                 inner.animate().translationX(0f).alpha(1f).setDuration((240 * Motion.scale).toLong())
-                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                    .setInterpolator(Motion.ease()).start()
             }
         }
         b.background = if (style == "air") sideGlass.apply { base = airDrawable.base; streak = 0f; active = 1f; horizonColor = airDrawable.horizonColor } else sideBlack
@@ -1384,14 +1384,14 @@ class DynamicIsland(
                 expandedView.animate().cancel()
                 expandedView.translationX = dir * dp(18).toFloat(); expandedView.alpha = 0.2f
                 expandedView.animate().translationX(0f).alpha(1f).setStartDelay(0).setDuration(ms(210))
-                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                    .setInterpolator(Motion.ease()).start()
             }
         } else if (Motion.scale > 0f) {
             compact.animate().cancel()
             compact.rotationY = 0f
             compact.translationX = dir * dp(14).toFloat(); compact.alpha = 0.35f
             compact.animate().translationX(0f).alpha(1f).setDuration(ms(200))
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                .setInterpolator(Motion.ease()).start()
         }
     }
 
@@ -1469,7 +1469,7 @@ class DynamicIsland(
             ch.animate().alpha(1f).translationY(0f)
                 .setStartDelay(((40 + (i - 1) * 25).coerceAtMost(120) * Motion.scale).toLong())
                 .setDuration((200 * Motion.scale).toLong())
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                .setInterpolator(Motion.ease()).start()
         }
     }
 
@@ -1582,7 +1582,7 @@ class DynamicIsland(
                 "zoom" -> {
                     pill.scaleX = 0f; pill.scaleY = 0f
                     pill.animate().scaleX(sizeScale).scaleY(sizeScale).alpha(1f)
-                        .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f))
+                        .setInterpolator(Motion.ease())
                         .setDuration((380 * Motion.scale).toLong()).start()
                 }
                 else -> {
@@ -1833,7 +1833,7 @@ class DynamicIsland(
         hotspot.translationX = cam.exactCenterX() - cx + hotDx
         hotspot.translationY = (cam.top - dp(10)) - (loc[1] + topMargin).toFloat() + hotDy
         pill.animate().translationX(cam.exactCenterX() - cx).translationY(cam.exactCenterY() - cy)
-            .setDuration((280 * Motion.scale).toLong()).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+            .setDuration((280 * Motion.scale).toLong()).setInterpolator(Motion.ease()).start()
     }
 
     /** What the island is showing now, most important first (for the iPhone Duo page's own island). */
@@ -1934,7 +1934,7 @@ class DynamicIsland(
         }
         if (!tDrag) {
             pill.animate().rotation(toolsAngle).translationX(offsetX + toolsDx).translationY(toolsDy)
-                .setDuration((320 * Motion.scale).toLong()).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                .setDuration((320 * Motion.scale).toLong()).setInterpolator(Motion.ease()).start()
             Motion.scaleTo(pill, sizeScale * toolsScale, Motion.FLUID)
         }
     }
@@ -1973,7 +1973,7 @@ class DynamicIsland(
                     v.animate().scaleX(0.8f).scaleY(0.8f).setDuration(ms(80)).withEndAction { Motion.scaleTo(v, 1f, Motion.BOUNCY) }.start()
                     // The gear spins as it opens the launcher settings.
                     if (q.label == "Settings") (v as? FrameLayout)?.getChildAt(0)?.animate()?.rotationBy(360f)?.setDuration(ms(520))
-                        ?.setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f))?.start()
+                        ?.setInterpolator(Motion.ease())?.start()
                     q.onTap()
                     v.postDelayed({ if (toolsRow.visibility == View.VISIBLE && !expanded) showTools(true) }, 600)
                 }
@@ -1992,7 +1992,7 @@ class DynamicIsland(
                 val c = toolsRow.getChildAt(i)
                 c.scaleX = 0.5f; c.scaleY = 0.5f
                 c.animate().scaleX(1f).scaleY(1f).setStartDelay(100L + i * 30L).setDuration(ms(260))
-                    .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                    .setInterpolator(Motion.ease()).start()
             }
         }
     }
@@ -2569,7 +2569,7 @@ class DynamicIsland(
         expandedView.animate().cancel()
         if (expandedView.visibility != View.VISIBLE) { expandedView.alpha = 0f; expandedView.visibility = View.VISIBLE }
         expandedView.animate().alpha(1f).setStartDelay(0).setDuration((200 * Motion.scale).toLong())
-            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).withLayer()
+            .setInterpolator(Motion.ease()).withLayer()
             .withEndAction { if (gen == transitionGen && expanded) expandedView.alpha = 1f }.start()
         // Rows are revealed by available space as the shape grows (header visible from frame one).
         if (revealBySpace) prepareReveal()

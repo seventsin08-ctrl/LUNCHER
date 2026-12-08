@@ -202,7 +202,7 @@ class AssistantActivity : Activity() {
         root.alpha = 0f
         root.animate().alpha(1f).setDuration(300).start()
         panel.translationY = dp(80).toFloat()
-        panel.animate().translationY(0f).setDuration(480).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+        panel.animate().translationY(0f).setDuration(480).setInterpolator(Motion.ease()).start()
         orb.scaleX = 0.4f; orb.scaleY = 0.4f
         orb.animate().scaleX(1f).scaleY(1f).setDuration(650).setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).start()
     }

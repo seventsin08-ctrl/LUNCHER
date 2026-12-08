@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        268 to listOf(
+            "Search: the app list no longer slides over the “Siri Suggestions” heading when Search opens. It always starts at the top, clean, and the suggestions glide up one after another (Settings › iPhone Features › Search · Focus · Extras › Search Glide-In)",
+            "Apple Fluid Motion (Settings › Animations & Gestures, on by default): every spring and transition in the launcher now uses Apple-style motion — springs described the way Apple does (response and damping) and Apple's soft ease-out curve — and the screen runs at its fastest refresh rate for the smoothest frames"
+        ),
         267 to listOf(
             "New hello animation — Logo Motion: on white, a thin ring with a slash unwinds, blocks sweep in a fruit, a bite pops out and becomes a leaf that circles the fruit and lands on its stem, then “hello” grows in underneath",
             "Settings › Hello Screen: choose Logo Motion or the original Handwritten hello, and tap “Play Hello Now” to watch it any time"

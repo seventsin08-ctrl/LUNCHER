@@ -47,7 +47,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     private val hiddenUnder = ArrayList<Pair<View, Int>>()
 
     private fun dp(v: Int) = (v * act.resources.displayMetrics.density).roundToInt()
-    private val ease = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val ease: android.view.animation.Interpolator get() = Motion.ease()
 
     /** A folder's name and apps, or null if [AppInfo] isn't a folder. */
     var folderOf: ((AppInfo) -> Pair<String, List<AppInfo>>?)? = null
@@ -286,7 +286,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
     var locked: (() -> Boolean)? = null
     var onLock: ((Boolean) -> Unit)? = null
     private fun anim() = animated?.invoke() != false
-    private val spring = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val spring: android.view.animation.Interpolator get() = Motion.ease()
     private var popup: View? = null
     private var popupKind = ""
     private var lastSig: String? = null
@@ -1254,7 +1254,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
         private var shown = 0f
         init {
             android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
-                duration = 900; startDelay = 200; interpolator = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+                duration = 900; startDelay = 200; interpolator = Motion.ease()
                 addUpdateListener { shown = it.animatedValue as Float; invalidate() }; start()
             }
         }

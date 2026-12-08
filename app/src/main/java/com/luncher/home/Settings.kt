@@ -542,6 +542,15 @@ class Settings(ctx: Context) {
         get() = Features.GILBERT && p.getBoolean("s_wake_gilbert", false)
         set(v) = put("s_wake_gilbert", v)
 
+    /** Apple Fluid Motion: Apple-style springs and curves everywhere + the screen's highest refresh rate. */
+    var appleMotion: Boolean
+        get() = p.getBoolean("s_apple_motion", true)
+        set(v) = put("s_apple_motion", v)
+    /** Search: results glide in one after another when Search opens. */
+    var searchCascade: Boolean
+        get() = p.getBoolean("s_search_cascade", true)
+        set(v) = put("s_search_cascade", v)
+
     // ---- Hello screen
     /** Hello animation: "logo" (Logo Motion on white) or "write" (handwritten hello on slate). */
     var helloStyle: String

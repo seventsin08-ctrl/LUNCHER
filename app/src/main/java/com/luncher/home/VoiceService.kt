@@ -422,7 +422,7 @@ class VoiceOverlay(private val ctx: Context, private val onCancel: () -> Unit) {
         r.alpha = 0f
         r.animate().alpha(1f).setDuration(350).start()
         panel.translationY = dp(80).toFloat()
-        panel.animate().translationY(0f).setDuration(520).setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+        panel.animate().translationY(0f).setDuration(520).setInterpolator(Motion.ease()).start()
         orb.scaleX = 0.4f; orb.scaleY = 0.4f
         orb.animate().scaleX(1f).scaleY(1f).setDuration(700).setInterpolator(android.view.animation.OvershootInterpolator(1.2f)).start()
         // Never stays stuck on screen.

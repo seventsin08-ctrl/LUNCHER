@@ -96,7 +96,7 @@ class HeadsetPopup private constructor(private val app: Context) {
 
     private val audio = app.getSystemService(AudioManager::class.java)
     private val handler = Handler(Looper.getMainLooper())
-    private val ease = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val ease: android.view.animation.Interpolator get() = Motion.ease()
     private val known = HashSet<String>()
     private var layer: FrameLayout? = null
     private var card: View? = null

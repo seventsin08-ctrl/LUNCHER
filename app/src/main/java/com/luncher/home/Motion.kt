@@ -14,18 +14,32 @@ object Motion {
     var scale = 1f
     /** Spring Motion (iPhone feature 1). Off = same timing but no bounce/overshoot. */
     var bouncy = true
+    /**
+     * Apple Fluid Motion: springs described like Apple's (response + damping) and Apple's ease-out
+     * curve for every timed animation. Off = the launcher's original tuning.
+     */
+    var fluid = true
+
+    /** Apple-style spring: [response] = seconds for one oscillation, [damping] = ratio (1 = no bounce). */
+    fun stiffnessFor(response: Float): Float = (2f * Math.PI.toFloat() / response).let { it * it }
+
+    /** The curve for timed (non-spring) animations: Apple's soft ease-out when fluid. */
+    private val appleEase = android.view.animation.PathInterpolator(0.32f, 0.72f, 0f, 1f)
+    private val classicEase = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    fun ease(): android.view.animation.Interpolator = if (fluid) appleEase else classicEase
 
     // Presets tuned to feel like iOS.
     /** Quick, no bounce: finger-down feedback, snapping. */
-    val SNAPPY = Spec(1400f, 0.9f)
+    val SNAPPY = Spec(1400f, 0.9f, 0.28f, 0.92f)
     /** Gentle bounce: releasing an icon, items landing. */
-    val BOUNCY = Spec(520f, 0.62f)
+    val BOUNCY = Spec(520f, 0.62f, 0.42f, 0.72f)
     /** Smooth settle with a hint of overshoot: icons sliding to make room, the dock. */
-    val FLUID = Spec(420f, 0.82f)
+    val FLUID = Spec(420f, 0.82f, 0.48f, 0.86f)
     /** Large, calm motions: the home screen zooming back. */
-    val CALM = Spec(260f, 0.95f)
+    val CALM = Spec(260f, 0.95f, 0.6f, 1f)
 
-    class Spec(val stiffness: Float, val damping: Float)
+    /** [response]/[fluidDamping]: the same motion described Apple's way, used when [fluid] is on. */
+    class Spec(val stiffness: Float, val damping: Float, val response: Float = 0.5f, val fluidDamping: Float = 0.86f)
 
     private fun tagFor(prop: DynamicAnimation.ViewProperty): Int = when {
         prop === DynamicAnimation.SCALE_X -> R.id.spring_scale_x
@@ -52,11 +66,13 @@ object Motion {
         }
         if (start != null) prop.setValue(view, start)
         // Slower settings = softer spring; faster = stiffer.
-        val stiffness = (spec.stiffness / (scale * scale)).coerceIn(30f, 10000f)
+        val base = if (fluid) stiffnessFor(spec.response) else spec.stiffness
+        val stiffness = (base / (scale * scale)).coerceIn(30f, 10000f)
+        val damp = if (fluid) spec.fluidDamping else spec.damping
         val anim = SpringAnimation(view, prop, target).apply {
             spring = SpringForce(target).apply {
                 this.stiffness = stiffness
-                dampingRatio = if (bouncy) spec.damping else maxOf(spec.damping, 1f)
+                dampingRatio = if (bouncy) damp else maxOf(damp, 1f)
             }
             setMinimumVisibleChange(
                 if (prop === DynamicAnimation.TRANSLATION_X || prop === DynamicAnimation.TRANSLATION_Y)

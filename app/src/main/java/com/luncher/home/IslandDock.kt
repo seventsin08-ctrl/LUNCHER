@@ -146,7 +146,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
         handle.animate().cancel()
         handle.alpha = 0f; handle.scaleY = 0.35f; handle.scaleX = 3f; handle.translationX = -dp(10f)
         handle.animate().alpha(1f).scaleX(1f).scaleY(1f).translationX(0f).setDuration(ms(260))
-            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+            .setInterpolator(Motion.ease()).start()
     }
 
     // ---------------------------------------------------------------- panel
@@ -342,7 +342,7 @@ class IslandDock(ctx: Context) : FrameLayout(ctx) {
             // Content enters only once its bounds fit: the panel slides in whole from the dock side.
             panel.alpha = 0f; panel.translationX = dp(36f)
             panel.animate().alpha(1f).translationX(0f).setDuration(ms(240))
-                .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+                .setInterpolator(Motion.ease()).start()
             capsule.animate().alpha(0f).setDuration(ms(120)).withEndAction { if (g == gen) capsule.visibility = View.INVISIBLE }.start()
         } else { panel.alpha = 1f; panel.translationX = 0f; capsule.visibility = View.INVISIBLE }
         buzz()

@@ -58,7 +58,7 @@ class HoloSettings(
     /** The hologram colour: your theme's accent (wallpaper / system / custom), or cyan for Mono. */
     private var CYAN = Holo.color()
     private fun a(alpha: Int) = Holo.alpha(CYAN, alpha)
-    private val ease = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val ease: android.view.animation.Interpolator get() = Motion.ease()
     private var layer: FrameLayout? = null
     private val faded = ArrayList<View>()
     val isOpen get() = layer != null

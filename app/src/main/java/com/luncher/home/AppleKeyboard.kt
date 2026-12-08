@@ -35,7 +35,7 @@ class AppleKeyboard(ctx: Context) : FrameLayout(ctx) {
 
     private val d = ctx.resources.displayMetrics.density
     private fun dp(v: Float) = (v * d).roundToInt()
-    private val spring = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+    private val spring: android.view.animation.Interpolator get() = Motion.ease()
     private val rows = LinearLayout(ctx).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(4f), dp(10f), dp(4f), dp(8f)) }
     private val bubble = TextView(ctx).apply {
         textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER; typeface = Typeface.create("sans-serif", Typeface.NORMAL)

@@ -69,7 +69,7 @@ class SettingsActivity : Activity() {
 
     /** Hologram entrance: each card tilts in and flickers as it locks into place. */
     private fun holoIn() {
-        val ease = android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+        val ease = Motion.ease()
         for (i in 0 until minOf(list.childCount, 14)) {
             val v = list.getChildAt(i)
             v.cameraDistance = 9000f * resources.displayMetrics.density
@@ -94,7 +94,7 @@ class SettingsActivity : Activity() {
         list.translationX = if (forward) w * 0.35f else -w * 0.25f
         list.alpha = 0f
         list.animate().translationX(0f).alpha(1f).setDuration(260)
-            .setInterpolator(android.view.animation.PathInterpolator(0.2f, 0.9f, 0.1f, 1f)).start()
+            .setInterpolator(Motion.ease()).start()
         if (holo) holoIn()
         updateNav()
         list.post { updatePreviewVisibility() }
@@ -480,6 +480,7 @@ class SettingsActivity : Activity() {
         val iosExtra = section("SEARCH · FOCUS · EXTRAS")
         if (iosExtra.parent != null) {
             listOf("spotlight", "siri", "glow", "focuspages", "standby", "charging", "weatherwall", "lockpage", "haptics", "landscape").forEach { feature(iosExtra, it) }
+            toggle(iosExtra, "Search Glide-In", "When Search opens, the suggestions glide up one after another", s.searchCascade) { s.searchCascade = it }
             toggle(iosExtra, "Built-in Keyboard", "Search uses an iPhone-style keyboard (🌐 switches to your phone's keyboard)", s.builtInKeyboard) { s.builtInKeyboard = it; rebuild() }
             if (s.builtInKeyboard) {
                 slider(iosExtra, "Keyboard Key Height", 36, 68, s.kbKeyHeight, { "${it}" }) { s.kbKeyHeight = it }
@@ -673,6 +674,9 @@ class SettingsActivity : Activity() {
 
         // ---------------- Animations
         val anim = section("ANIMATIONS")
+        toggle(anim, "Apple Fluid Motion", "Every spring, slide and fade uses Apple-style motion (the calm, weighted feel of iPhone and Mac), " +
+            "and the screen runs at its fastest refresh rate (90/120 Hz phones) for the smoothest frames. Uses a little more battery on fast screens",
+            s.appleMotion) { s.appleMotion = it; Motion.fluid = it }
         toggle(anim, "Animations", "Turn off for instant, motion-free transitions", s.animations) {
             s.animations = it
             rebuild()

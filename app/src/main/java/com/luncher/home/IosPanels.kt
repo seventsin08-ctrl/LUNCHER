@@ -35,7 +35,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.random.Random
 
-private val EASE_IOS = PathInterpolator(0.2f, 0.9f, 0.1f, 1f)
+private val EASE_IOS: android.view.animation.Interpolator get() = Motion.ease()
 private fun Context.dpx(v: Int) = (v * resources.displayMetrics.density).roundToInt()
 
 private fun label(c: Context, s: String, size: Float, color: Int = Color.WHITE, bold: Boolean = false) = TextView(c).apply {
