@@ -740,7 +740,13 @@ class SettingsActivity : Activity() {
         toggle(wall, "Extend", "Fill empty space around the photo instead of cropping it", s.extendWallpaper) {
             s.extendWallpaper = it
         }
-        toggle(wall, "3D Depth Effect", null, s.wallpaperDepth) { s.wallpaperDepth = it }
+        toggle(wall, "3D Depth Effect", "The picture moves as you tilt the phone", s.wallpaperDepth) { s.wallpaperDepth = it; rebuild() }
+        if (s.wallpaperDepth) {
+            toggle(wall, "Pop-Out Subject", "Finds what's in front in your photo (on the phone) and floats it above the background " +
+                "with its own shadow. Photos without a clear subject keep the plain depth effect", s.wallpaperLayers) { s.wallpaperLayers = it }
+            slider(wall, "Depth", 0, 100, s.wallpaperDepthAmount, { "$it%" }) { s.wallpaperDepthAmount = it }
+            toggle(wall, "Floating Home Screen", "Apps and widgets hover slightly above the wallpaper as you tilt", s.floatingHome) { s.floatingHome = it }
+        }
 
         // ---------------- Island
         val isl = section("DYNAMIC ISLAND")

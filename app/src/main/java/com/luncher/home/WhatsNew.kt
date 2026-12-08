@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        264 to listOf(
+            "Spatial Wallpaper: real depth. The launcher finds what's in front in your photo (right on the phone, nothing uploaded), cuts it out with soft edges and floats it above the background with its own shadow. Tilt the phone: the background drifts one way, the subject the other. Photos without a clear subject keep the plain depth effect",
+            "New in Settings › Wallpaper (each can be turned off): Pop-Out Subject, a Depth slider, and Floating Home Screen — your apps and widgets hover slightly above the wallpaper as you tilt"
+        ),
         263 to listOf(
             "Realms: each realm now has its own red “Delete …” button under the list in Settings › ODIN'S VAULT › Realms (also “Delete Realm…” when you tap a realm). Only Primary can delete, after confirming with your Vault code",
             "Realms: new realms start with the same layout as Primary — pages, apps, folders, widgets, dock, icons, Island and Primary's saved wallpaper. “Primary's look only” and “Blank” are still there",

@@ -88,7 +88,15 @@ object Tilt : SensorEventListener {
  */
 class SpatialImageView(ctx: Context) : View(ctx) {
     var bitmap: Bitmap? = null
-        set(v) { field = v; blurred = null; invalidate() }
+        set(v) { field = v; blurred = null; dropLayers(); buildLayers(); invalidate() }
+    /**
+     * Real depth: the subject is cut out (on the phone, see [DepthMask]) and floats in front of the
+     * background, with its own soft shadow. Off = the classic flat parallax.
+     */
+    var layered = false
+        set(v) { if (field != v) { field = v; dropLayers(); buildLayers(); invalidate() } }
+    /** Called once the subject layers are ready (true) or the photo has no clear subject (false). */
+    var onLayers: ((Boolean) -> Unit)? = null
     var filter: ColorFilter? = null
         set(v) { field = v; paint.colorFilter = v; blurPaint.colorFilter = v; invalidate() }
     var spatial = true
@@ -106,6 +114,77 @@ class SpatialImageView(ctx: Context) : View(ctx) {
     var rotate3d = true
 
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val shadowPaint = Paint(Paint.FILTER_BITMAP_FLAG).apply {
+        colorFilter = android.graphics.PorterDuffColorFilter(0xFF000000.toInt(), android.graphics.PorterDuff.Mode.SRC_IN)
+    }
+    /** Background with the subject's place filled from its surroundings, the cut-out subject, its shadow. */
+    private var bgLayer: Bitmap? = null
+    private var fgLayer: Bitmap? = null
+    private var shadowLayer: Bitmap? = null
+    private var layerGen = 0
+
+    private fun dropLayers() { layerGen++; bgLayer = null; fgLayer = null; shadowLayer = null }
+
+    private fun buildLayers() {
+        val b = bitmap ?: return
+        if (!layered) return
+        val gen = layerGen
+        Thread {
+            val made = runCatching { makeLayers(b) }.getOrNull()
+            post {
+                if (gen != layerGen || bitmap !== b) return@post
+                if (made != null) { bgLayer = made.first; fgLayer = made.second; shadowLayer = made.third; invalidate() }
+                onLayers?.invoke(made != null)
+            }
+        }.apply { priority = Thread.MIN_PRIORITY }.start()
+    }
+
+    /** Builds the three layers at the photo's own size (null = no separable subject: flat parallax stays). */
+    private fun makeLayers(b: Bitmap): Triple<Bitmap, Bitmap, Bitmap>? {
+        val sw = max(3, if (b.width >= b.height) 160 else 160 * b.width / b.height)
+        val sh = max(3, if (b.width >= b.height) 160 * b.height / b.width else 160)
+        val small = Bitmap.createScaledBitmap(b, sw, sh, true)
+        val px = IntArray(sw * sh); small.getPixels(px, 0, sw, 0, 0, sw, sh)
+        val r = DepthMask.estimate(px, sw, sh)
+        if (!r.subject) return null
+        fun alphaBitmap(a: IntArray): Bitmap = Bitmap.createBitmap(IntArray(a.size) { (a[it].coerceIn(0, 255) shl 24) }, sw, sh, Bitmap.Config.ARGB_8888)
+        val maskSmall = alphaBitmap(r.alpha)
+        val mask = Bitmap.createScaledBitmap(maskSmall, b.width, b.height, true)
+        val dst = Paint(Paint.FILTER_BITMAP_FLAG).apply { xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.DST_IN) }
+        // Subject: the photo, kept only where the mask says "in front".
+        val fg = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+        Canvas(fg).apply { drawBitmap(b, 0f, 0f, null); drawBitmap(mask, 0f, 0f, dst) }
+        // Background: where the subject was, a soft fill from its surroundings, so no ghost shows
+        // when the subject moves aside.
+        val grown = alphaBitmap(DepthMask.blur(DepthMask.blur(r.alpha.map { if (it > 40) 255 else 0 }.toIntArray(), sw, sh, max(2, sw / 30)), sw, sh, max(2, sw / 30)))
+        val fill = Bitmap.createScaledBitmap(Bitmap.createScaledBitmap(blurBase(px, r.alpha, sw, sh), max(1, sw / 6), max(1, sh / 6), true), b.width, b.height, true)
+        val fillMasked = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+        Canvas(fillMasked).apply { drawBitmap(fill, 0f, 0f, null); drawBitmap(Bitmap.createScaledBitmap(grown, b.width, b.height, true), 0f, 0f, dst) }
+        val bg = Bitmap.createBitmap(b.width, b.height, Bitmap.Config.ARGB_8888)
+        Canvas(bg).apply { drawBitmap(b, 0f, 0f, null); drawBitmap(fillMasked, 0f, 0f, null) }
+        // Shadow: the mask, very soft (drawn black, offset away from the light).
+        val sh2 = alphaBitmap(DepthMask.blur(DepthMask.blur(r.alpha, sw, sh, max(2, sw / 24)), sw, sh, max(2, sw / 24)))
+        return Triple(bg, fg, sh2)
+    }
+
+    /** Background colours spread into the subject's area (so the fill matches what's around it). */
+    private fun blurBase(px: IntArray, a: IntArray, w: Int, h: Int): Bitmap {
+        val out = px.copyOf()
+        val known = BooleanArray(px.size) { a[it] < 60 }
+        repeat(max(w, h)) {
+            var changed = false
+            val snap = known.copyOf()
+            for (y in 0 until h) for (x in 0 until w) {
+                val p = y * w + x; if (snap[p]) continue
+                var r = 0; var g = 0; var bl = 0; var c = 0
+                fun take(q: Int) { if (snap[q]) { val v = out[q]; r += (v shr 16) and 255; g += (v shr 8) and 255; bl += v and 255; c++ } }
+                if (x > 0) take(p - 1); if (x < w - 1) take(p + 1); if (y > 0) take(p - w); if (y < h - 1) take(p + w)
+                if (c > 0) { out[p] = (0xFF shl 24) or ((r / c) shl 16) or ((g / c) shl 8) or (bl / c); known[p] = true; changed = true }
+            }
+            if (!changed) return@repeat
+        }
+        return Bitmap.createBitmap(out, w, h, Bitmap.Config.ARGB_8888)
+    }
     private val blurPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val glare = Paint(Paint.ANTI_ALIAS_FLAG)
     private val camera = Camera()
@@ -177,6 +256,16 @@ class SpatialImageView(ctx: Context) : View(ctx) {
             canvas.restore()
             featherEdges(canvas, left, top, dw, dh)
             canvas.restoreToCount(layer)
+        } else if (layered && spatial && fgLayer != null && bgLayer != null) {
+            // Three depths: the background drifts one way, the subject the other and sits a little
+            // closer (bigger), with a soft shadow that slides away from the tilt like real light.
+            val far = 0.6f; val nearK = 0.8f
+            val tpx = px - shiftX
+            drawCover(canvas, bgLayer!!, w, h, zoom, tpx * far + shiftX, py * far, paint)
+            val ox = -tpx * nearK + shiftX * 1.3f; val oy = -py * nearK
+            shadowPaint.alpha = 110
+            drawCover(canvas, shadowLayer!!, w, h, zoom * 1.035f, ox + w * 0.02f + tx * w * 0.02f, oy + h * 0.018f + ty * h * 0.012f, shadowPaint)
+            drawCover(canvas, fgLayer!!, w, h, zoom * 1.035f, ox, oy, paint)
         } else {
             drawCover(canvas, b, w, h, zoom, px, py, paint)
         }

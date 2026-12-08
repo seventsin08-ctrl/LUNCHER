@@ -693,6 +693,18 @@ class Settings(ctx: Context) {
     var wallpaperDepth: Boolean
         get() = p.getBoolean("s_wall_depth", true)
         set(v) = put("s_wall_depth", v)
+    /** Spatial wallpaper: cut the subject out so it floats in front of the background. */
+    var wallpaperLayers: Boolean
+        get() = p.getBoolean("s_wall_layers", true)
+        set(v) = put("s_wall_layers", v)
+    /** How strong the 3D depth is (0–100). */
+    var wallpaperDepthAmount: Int
+        get() = p.getInt("s_wall_depth_amt", 60)
+        set(v) = put("s_wall_depth_amt", v.coerceIn(0, 100))
+    /** Apps and widgets float a little above the wallpaper as you tilt the phone. */
+    var floatingHome: Boolean
+        get() = p.getBoolean("s_float_home", true)
+        set(v) = put("s_float_home", v)
 
     /** AirPods-style card when headphones connect. */
     var headsetPopup: Boolean
