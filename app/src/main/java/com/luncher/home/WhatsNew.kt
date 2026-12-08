@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        270 to listOf(
+            "ODIN'S VAULT now plays your real glass-orb clip in the orb. It's silent and loops seamlessly, a soft light brightens as you type, and it speeds up while your code is checked. When the code is right it blooms, then carries on over Home and dissolves",
+            "You can switch it: Settings › ODIN'S VAULT › Appearance › Orb Style: Real Clip, Glass Swirl, Numerals or Off. Orb Animation keeps it still, and Opening Animation turns off the finish"
+        ),
         269 to listOf(
             "ODIN'S VAULT has a new Glass Swirl orb: a black glass sphere with a glossy swirl that sways inside it on a seamless loop. It brightens while you type, turns while your code is checked, and spins up and glows when the code is right (Settings › ODIN'S VAULT › Appearance › Orb Style; the numeric orb is still there)",
             "Opening Animation: after a correct Vault code, the glass orb carries on over your Home screen. It swells, glows and dissolves while a ring of light spreads out. It starts only after the Vault has opened and never delays the check (Settings › ODIN'S VAULT › Appearance)"

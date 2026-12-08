@@ -1610,7 +1610,7 @@ class SettingsActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(16))
         }
-        hdr.addView(VaultOrbView(this).apply { animate = s.vaultOrbAnim && st != VaultState.DISABLED; alpha = if (st == VaultState.DISABLED) 0.45f else 1f },
+        hdr.addView(VaultOrbHolder(this).apply { animate = s.vaultOrbAnim && st != VaultState.DISABLED; alpha = if (st == VaultState.DISABLED) 0.45f else 1f },
             LinearLayout.LayoutParams(dp(96), dp(96)))
         val ht = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), 0, 0, 0) }
         ht.addView(TextView(this).apply {
@@ -1751,14 +1751,15 @@ class SettingsActivity : Activity() {
 
         // APPEARANCE (trailing space keeps this title distinct from the main Appearance page's section)
         val look = section("APPEARANCE ")
-        segment(look, "Orb Style", listOf("glass" to "Glass Swirl", "numerals" to "Numerals"), s.vaultOrbStyle) {
+        segment(look, "Orb Style", listOf("clip" to "Real Clip", "glass" to "Glass Swirl", "numerals" to "Numerals", "off" to "Off"), s.vaultOrbStyle) {
             s.vaultOrbStyle = it; rebuild()
         }
+        info(look, "Real Clip plays your glass-orb video, silent and looping. Glass Swirl draws it live. Off hides the orb.")
         toggle(look, "Orb Animation", "The orb moves: the glass swirl sways inside its sphere, or the numeric orb turns. " +
             "Off (or Android's Remove animations): a still orb.",
             s.vaultOrbAnim) { s.vaultOrbAnim = it; rebuild() }
-        toggle(look, "Opening Animation", "After a correct Vault code the glass orb spins up, glows and dissolves into your Home screen. " +
-            "Glass Swirl style only. It starts only after the Vault has opened and never delays or changes the check.",
+        toggle(look, "Opening Animation", "After a correct Vault code the orb spins up, glows and dissolves into your Home screen. " +
+            "Real Clip and Glass Swirl styles. It starts only after the Vault has opened and never delays or changes the check.",
             s.vaultFinale) { s.vaultFinale = it }
         toggle(look, "Haptics", "A light tap when the warning appears, on a wrong code and when the Vault opens.",
             s.vaultHaptics) { s.vaultHaptics = it }

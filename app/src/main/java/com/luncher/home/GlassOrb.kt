@@ -195,10 +195,18 @@ class GlassOrbRenderer(private val density: Float) {
  * Decoration only: it is added after the Vault has already verified and opened, never blocks touches
  * and removes itself when done.
  */
-class VaultFinaleView(ctx: android.content.Context, private val ox: Float, private val oy: Float, private val orbR: Float, private val loopT: Float)
+class VaultFinaleView(ctx: android.content.Context, private val ox: Float, private val oy: Float, private val orbR: Float, private val loopT: Float,
+                      private val still: android.graphics.Bitmap? = null)
     : android.view.View(ctx) {
     private val orb = GlassOrbRenderer(ctx.resources.displayMetrics.density)
     private var start = 0L
+    // The real clip's last frame, drawn as a disc (used instead of the drawn swirl for the "clip" style).
+    private val stillPaint = still?.let { b ->
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG).apply {
+            shader = android.graphics.BitmapShader(b, android.graphics.Shader.TileMode.CLAMP, android.graphics.Shader.TileMode.CLAMP)
+        }
+    }
+    private val glowPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
     private val total = (GlassOrbMotion.FINALE_MS * Motion.scale.coerceAtLeast(0.01f)).toLong().coerceAtLeast(1L)
 
     init {
@@ -221,16 +229,26 @@ class VaultFinaleView(ctx: android.content.Context, private val ox: Float, priva
         // Spin-up: an extra turn that accelerates then settles, plus a bloom that peaks early.
         val spin = 4.2f * (1f - (1f - p) * (1f - p))
         val glow = (0.75f * (1f - p) + 0.15f).coerceIn(0f, 1f) * (if (p < 0.12f) p / 0.12f else 1f)
-        orb.draw(c, x, y, orbR * s, loopT + p * 0.6f, extraYaw = spin, light = 1f, glow = glow)
+        val sp = stillPaint
+        if (sp != null && still != null) {
+            val rr = orbR * s
+            c.save(); c.rotate(spin * 22f, x, y)
+            c.translate(x - rr, y - rr); c.scale(2f * rr / still.width, 2f * rr / still.height)
+            c.drawCircle(still.width / 2f, still.height / 2f, minOf(still.width, still.height) / 2f, sp)
+            c.restore()
+            glowPaint.shader = android.graphics.RadialGradient(x, y, rr, intArrayOf(0xFFFFFFFF.toInt(), 0x66FFFFFF, 0x00FFFFFF),
+                floatArrayOf(0f, 0.4f, 1f), android.graphics.Shader.TileMode.CLAMP)
+            glowPaint.alpha = (255 * glow).toInt(); c.drawCircle(x, y, rr, glowPaint)
+        } else orb.draw(c, x, y, orbR * s, loopT + p * 0.6f, extraYaw = spin, light = 1f, glow = glow)
         c.restore()
-        if (p < 1f) postInvalidateOnAnimation() else post { (parent as? android.view.ViewGroup)?.removeView(this) }
+        if (p < 1f) postInvalidateOnAnimation() else post { (parent as? android.view.ViewGroup)?.removeView(this); still?.recycle() }
     }
 
     companion object {
         /** Plays over [host] (the activity's decor view). Skipped when animations are off. */
-        fun play(host: android.view.ViewGroup, ox: Float, oy: Float, orbR: Float, loopT: Float) {
-            if (Motion.scale <= 0f || orbR <= 1f) return
-            host.addView(VaultFinaleView(host.context, ox, oy, orbR, loopT),
+        fun play(host: android.view.ViewGroup, ox: Float, oy: Float, orbR: Float, loopT: Float, still: android.graphics.Bitmap? = null) {
+            if (Motion.scale <= 0f || orbR <= 1f) { still?.recycle(); return }
+            host.addView(VaultFinaleView(host.context, ox, oy, orbR, loopT, still),
                 android.view.ViewGroup.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT))
         }
     }
