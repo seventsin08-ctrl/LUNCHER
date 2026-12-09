@@ -2995,6 +2995,8 @@ class MainActivity : Activity() {
         })
         spotRecents = SpotlightRecents(this).apply { visibility = View.GONE }
         spotCard.addView(spotRecents, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(14) })
+        spotBar = SpotlightLogoBar(this).apply { visibility = View.GONE }
+        spotCard.addView(spotBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16); bottomMargin = dp(2) })
         searchOverlay.addView(spotTop, LinearLayout.LayoutParams(MATCH_PARENT, 0, 0f))
         searchOverlay.addView(spotCard, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         searchOverlay.addView(spotBottom, LinearLayout.LayoutParams(MATCH_PARENT, 0, 0f))
@@ -7054,6 +7056,7 @@ class MainActivity : Activity() {
     private lateinit var spotTop: View
     private lateinit var spotBottom: View
     private lateinit var spotRecents: SpotlightRecents
+    private lateinit var spotBar: SpotlightLogoBar
     private lateinit var searchCancel: TextView
     private var spotlightOn = false
 
@@ -7086,7 +7089,7 @@ class MainActivity : Activity() {
         searchResultsView.stopScroll(); searchResultsView.scrollToPosition(0)
         searchOverlay.visibility = View.VISIBLE
         if (spotlightOn) refreshSpotRecents()
-        if (anim > 0f && settings.searchCascade) { if (spotlightOn) spotRecents.cascade({ dur(it) }, EASE) else cascadeSearchRows() }
+        if (anim > 0f && settings.searchCascade) { if (spotlightOn) { if (useLogoBar()) spotBar.cascade { dur(it) } else spotRecents.cascade({ dur(it) }, EASE) } else cascadeSearchRows() }
         if (anim > 0f && spotlightOn) {
             // Pops up in the middle: the card grows in from slightly smaller while Home blurs behind it.
             searchOverlay.alpha = 0f; searchOverlay.translationY = 0f
@@ -7203,7 +7206,9 @@ class MainActivity : Activity() {
         if (spotlightOn) {
             // Empty: just the field and the recent apps. Typing: the results take their place.
             val typing = query.isNotEmpty()
-            spotRecents.visibility = if (!typing && spotRecents.hasApps) View.VISIBLE else View.GONE
+            val bar = useLogoBar()
+            spotRecents.visibility = if (!typing && !bar && spotRecents.hasApps) View.VISIBLE else View.GONE
+            spotBar.visibility = if (!typing && bar && spotBar.hasApps) View.VISIBLE else View.GONE
             searchHeader.visibility = if (typing) View.VISIBLE else View.GONE
             searchResultsView.visibility = if (typing) View.VISIBLE else View.GONE
         }
@@ -7245,7 +7250,7 @@ class MainActivity : Activity() {
             searchCancel.text = "Cancel"; searchCancel.textSize = 16f; searchCancel.contentDescription = null
             searchField.background = Glass.panel(this, 14f)
             searchField.setPadding(dp(14), dp(10), dp(14), dp(10))
-            spotRecents.visibility = View.GONE
+            spotRecents.visibility = View.GONE; spotBar.visibility = View.GONE
             searchHeader.visibility = View.VISIBLE; searchResultsView.visibility = View.VISIBLE
         }
     }
@@ -7263,8 +7268,11 @@ class MainActivity : Activity() {
         val byKey = allApps.associateBy { it.key }
         val smart = if (settings.ios("siri")) siriSuggestions().mapNotNull { byKey[it] } else emptyList()
         val picks = SpotlightRules.recentPicks(recentKeys().mapNotNull { byKey[it] }, smart + allApps.take(8))
-        spotRecents.show(picks, { a, v -> launch(a, v) }, { a, v -> showAppMenu(a, v) }, { v -> pressEffect(v, 0.94f) })
+        if (useLogoBar()) spotBar.show(picks, { a, v -> launch(a, v) }, { a, v -> showAppMenu(a, v) })
+        else spotRecents.show(picks, { a, v -> launch(a, v) }, { a, v -> showAppMenu(a, v) }, { v -> pressEffect(v, 0.94f) })
     }
+
+    private fun useLogoBar() = settings.spotlightRecentsStyle == "bar"
 
     private fun searchWeb(q: String) {
         val query = q.trim()

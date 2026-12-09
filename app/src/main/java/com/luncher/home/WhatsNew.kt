@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        272 to listOf(
+            "Spotlight's recent apps are now a Logo Bar: just each app's logo in a dark rounded bar, with its name underneath. A soft glass highlight and a glowing halo mark the chosen app",
+            "Slide your finger across the bar and the highlight glides from app to app on a spring, with a light tick on each. Lift to open, hold for the app's menu. When Search opens, the bar settles in and the logos pop in one after another",
+            "Settings › iPhone Features › Search · Focus · Extras › Spotlight Recent Apps: Logo Bar or Cards"
+        ),
         271 to listOf(
             "Spotlight Search: swipe down and Search pops up as a floating glass card in the middle of the screen while Home fades and blurs behind it. Type freely, and the card glides up out of the keyboard's way",
             "Under the field are your last 4 apps as cards you can slide sideways. Start typing and the results take their place. Tap outside the card or ✕ to close",

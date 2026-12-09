@@ -117,3 +117,178 @@ class SpotlightRecents(ctx: Context) : HorizontalScrollView(ctx) {
             (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t).toInt())
     }
 }
+
+/** Which slot of a bar [width] px wide, split into [count] equal slots, the finger at [x] is over. */
+fun SpotlightRules.slotAt(x: Float, width: Int, count: Int): Int =
+    if (count <= 0 || width <= 0) -1 else (x / (width.toFloat() / count)).toInt().coerceIn(0, count - 1)
+
+/**
+ * Logo Bar (Spotlight › Recent Apps Style): the last apps as logos only, in a dark rounded track.
+ * A soft glass segment and an accent halo mark the chosen app and glide between apps on a spring as
+ * your finger slides across; lift to open it, hold to get its menu. Names sit quietly underneath.
+ */
+class SpotlightLogoBar(ctx: Context) : LinearLayout(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private fun dp(v: Int) = (v * d).toInt()
+    // The track takes every touch itself so a finger can slide across the logos (the logos stay
+    // buttons for TalkBack, which doesn't use touches).
+    private val track = object : FrameLayout(ctx) { override fun onInterceptTouchEvent(ev: android.view.MotionEvent?) = true }
+    private val segment = View(ctx)
+    private val halo = View(ctx)
+    private val icons = LinearLayout(ctx)
+    private val names = LinearLayout(ctx)
+    private val iconViews = ArrayList<ImageView>()
+    private val nameViews = ArrayList<TextView>()
+    private var apps: List<AppInfo> = emptyList()
+    private var sel = 0
+    private var slotW = 0f
+    private val haloD get() = dp(42)
+
+    private var onOpen: (AppInfo, View) -> Unit = { _, _ -> }
+    private var onMenu: (AppInfo, View) -> Unit = { _, _ -> }
+    private var longFired = false
+    private val longPress = Runnable {
+        apps.getOrNull(sel)?.let { a -> longFired = true; performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS); onMenu(a, iconViews[sel]) }
+    }
+
+    val hasApps get() = apps.isNotEmpty()
+
+    init {
+        orientation = VERTICAL
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+        track.setPadding(dp(6), dp(6), dp(6), dp(6))
+        track.background = GradientDrawable().apply {
+            cornerRadius = 32 * d; setColor(0xE60A0A0B.toInt()); setStroke(maxOf(1, (0.8f * d).toInt()), 0x1FFFFFFF)
+        }
+        segment.background = GradientDrawable().apply { cornerRadius = 26 * d; setColor(0x1CFFFFFF); setStroke(maxOf(1, (0.6f * d).toInt()), 0x14FFFFFF) }
+        halo.background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(accent()) }
+        halo.elevation = 0f
+        track.addView(segment, FrameLayout.LayoutParams(0, dp(52), Gravity.CENTER_VERTICAL or Gravity.START))
+        track.addView(halo, FrameLayout.LayoutParams(haloD, haloD, Gravity.CENTER_VERTICAL or Gravity.START))
+        icons.orientation = HORIZONTAL
+        track.addView(icons, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, dp(52), Gravity.CENTER_VERTICAL))
+        addView(track, LayoutParams(LayoutParams.MATCH_PARENT, dp(64)))
+        names.orientation = HORIZONTAL
+        names.setPadding(dp(6), 0, dp(6), 0)
+        addView(names, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8) })
+        track.addOnLayoutChangeListener { _, l, _, r, _, ol, _, or2, _ -> if (r - l != or2 - ol) layoutSlots() }
+        track.setOnTouchListener { _, e -> touch(e) }
+    }
+
+    private fun accent(): Int = if (ThemeEngine.accent == android.graphics.Color.WHITE) 0xFFF2C14E.toInt() else ThemeEngine.accent
+
+    fun show(list: List<AppInfo>, open: (AppInfo, View) -> Unit, menu: (AppInfo, View) -> Unit) {
+        apps = list; onOpen = open; onMenu = menu
+        (halo.background as GradientDrawable).setColor(accent())
+        icons.removeAllViews(); names.removeAllViews(); iconViews.clear(); nameViews.clear()
+        visibility = if (list.isEmpty()) GONE else VISIBLE
+        for ((i, a) in list.withIndex()) {
+            val slot = FrameLayout(context)
+            val iv = ImageView(context).apply { setImageBitmap(a.icon); contentDescription = a.label }
+            slot.addView(iv, FrameLayout.LayoutParams(dp(32), dp(32), Gravity.CENTER))
+            icons.addView(slot, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
+            iconViews += iv
+            val col = LinearLayout(context).apply { orientation = VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
+            col.addView(TextView(context).apply {
+                text = "${i + 1}"; textSize = 10f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            })
+            col.addView(TextView(context).apply {
+                text = a.label; textSize = 11.5f; setTextColor(0xFFFFFFFF.toInt()); gravity = Gravity.CENTER
+                maxLines = 2; ellipsize = TextUtils.TruncateAt.END; typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            })
+            names.addView(col, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+            nameViews += col.getChildAt(1) as TextView
+            // Accessibility: each logo is a real button.
+            slot.isFocusable = true; slot.contentDescription = a.label
+            slot.setOnClickListener { onOpen(a, iv) }
+        }
+        sel = 0
+        layoutSlots()
+        select(0, animate = false)
+    }
+
+    private fun layoutSlots() {
+        val n = apps.size
+        if (n == 0 || track.width == 0) return
+        slotW = (track.width - track.paddingLeft - track.paddingRight).toFloat() / n
+        (segment.layoutParams as FrameLayout.LayoutParams).let { it.width = slotW.toInt(); segment.layoutParams = it }
+        Motion.cancel(segment); Motion.cancel(halo)
+        segment.translationX = sel * slotW
+        halo.translationX = sel * slotW + (slotW - haloD) / 2f
+    }
+
+    private fun select(i: Int, animate: Boolean = true) {
+        if (i !in apps.indices) return
+        sel = i
+        val spec = Motion.FLUID
+        if (slotW > 0f) {
+            if (animate) {
+                Motion.spring(segment, androidx.dynamicanimation.animation.DynamicAnimation.TRANSLATION_X, i * slotW, spec)
+                Motion.spring(halo, androidx.dynamicanimation.animation.DynamicAnimation.TRANSLATION_X, i * slotW + (slotW - haloD) / 2f, spec)
+            } else layoutSlots()
+        }
+        for ((k, iv) in iconViews.withIndex()) {
+            val on = k == i
+            if (animate) { Motion.scaleTo(iv, if (on) 1.08f else 0.9f, Motion.SNAPPY); Motion.alphaTo(iv, if (on) 1f else 0.78f, Motion.SNAPPY) }
+            else { iv.scaleX = if (on) 1.08f else 0.9f; iv.scaleY = iv.scaleX; iv.alpha = if (on) 1f else 0.78f }
+        }
+        for ((k, tv) in nameViews.withIndex()) {
+            val a = if (k == i) 1f else 0.55f
+            val col = tv.parent as View
+            if (animate) Motion.alphaTo(col, a, Motion.SNAPPY) else col.alpha = a
+        }
+    }
+
+    private fun touch(e: android.view.MotionEvent): Boolean {
+        if (apps.isEmpty()) return false
+        val i = SpotlightRules.slotAt(e.x - track.paddingLeft, track.width - track.paddingLeft - track.paddingRight, apps.size)
+        when (e.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                parent?.requestDisallowInterceptTouchEvent(true)
+                longFired = false
+                Motion.scaleTo(track, 0.975f, Motion.SNAPPY)
+                if (i != sel) select(i)
+                removeCallbacks(longPress); postDelayed(longPress, 450)
+            }
+            android.view.MotionEvent.ACTION_MOVE -> if (i != sel && !longFired) {
+                select(i)
+                performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+                removeCallbacks(longPress); postDelayed(longPress, 450)
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                removeCallbacks(longPress)
+                Motion.scaleTo(track, 1f, Motion.BOUNCY)
+                val inside = e.y >= 0 && e.y <= track.height
+                if (!longFired && inside) apps.getOrNull(sel)?.let { a ->
+                    val iv = iconViews[sel]
+                    Motion.scaleTo(iv, 1.22f, Motion.SNAPPY)
+                    onOpen(a, iv)
+                }
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> { removeCallbacks(longPress); Motion.scaleTo(track, 1f, Motion.CALM) }
+        }
+        return true
+    }
+
+    /** Entrance: the track settles, the highlight grows in, logos pop one after another, names follow. */
+    fun cascade(delay: (Long) -> Long) {
+        if (apps.isEmpty()) return
+        Motion.scaleTo(track, 1f, Motion.FLUID, start = 0.94f)
+        Motion.alphaTo(track, 1f, Motion.FLUID, start = 0f)
+        segment.pivotX = 0f
+        Motion.spring(segment, androidx.dynamicanimation.animation.DynamicAnimation.SCALE_X, 1f, Motion.FLUID, start = 0.2f)
+        Motion.scaleTo(halo, 1f, Motion.BOUNCY, start = 0f)
+        for ((k, iv) in iconViews.withIndex()) {
+            val target = if (k == sel) 1.08f else 0.9f
+            iv.scaleX = 0.4f; iv.scaleY = 0.4f; iv.alpha = 0f
+            postDelayed({ Motion.scaleTo(iv, target, Motion.BOUNCY); Motion.alphaTo(iv, if (k == sel) 1f else 0.78f, Motion.FLUID) }, delay(80L + 45L * k))
+        }
+        for ((k, tv) in nameViews.withIndex()) {
+            val col = tv.parent as View
+            val a = if (k == sel) 1f else 0.55f
+            col.alpha = 0f; col.translationY = 6 * d
+            col.animate().alpha(a).translationY(0f).setStartDelay(delay(160L + 45L * k)).setDuration(delay(320)).setInterpolator(Motion.ease()).start()
+        }
+    }
+}
