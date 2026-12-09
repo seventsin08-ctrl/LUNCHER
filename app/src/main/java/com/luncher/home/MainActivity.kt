@@ -880,6 +880,8 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // Tapping the "Timer done" notification silences it (only stops the buzz; opens nothing past the lock).
+        if (intent.action == TimerAlert.ACTION_STOP) TimerAlert.stop(this)
         // Direct routes (Home button, shortcuts, demo links) never act while the Vault gate is required.
         if (vaultGateView != null || VaultGate.required(this)) { showVaultGate(); return }
         if (intent.getBooleanExtra("island_demo", false)) { root.postDelayed({ islandDemo.show() }, 350); return }

@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        279 to listOf(
+            "Timer done: a notification appears and the phone buzzes until you tap Stop or swipe it away (Settings › Timer Done Alert)",
+            "Timer widget: tap the ring to set any length — drag the minute ruler, −5/−1/+1/+5, or quick picks up to 1 hour",
+        ),
         278 to listOf(
             "Support BLACKGATE now shows John's real Maya / InstaPay QR — tap it to view full screen",
             "BLACKGATE website and Facebook page links added to the Support screens",

@@ -189,6 +189,23 @@ class SettingsActivity : Activity() {
             info(duo, "Swipe left or right between slides. Turn the phone upright or press Back to leave.")
         }
         list.addView(duo, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
+        // Timer: launcher-owned "Timer done" alert + the widget's time adjuster.
+        val tmr = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
+        toggle(tmr, "Timer Done Alert", "When a timer reaches 0, show a notification and buzz until you tap Stop or swipe it away. " +
+            "Off = hand timers to your Clock app like before", s.timerDoneAlert) { on ->
+            s.timerDoneAlert = on
+            if (on) { TimerState.load(this) } else { TimerAlert.unschedule(this); TimerAlert.stop(this) }
+        }
+        toggle(tmr, "Timer Widget Adjuster", "Tap the Timer widget's ring to set any length, 1 minute to 3 hours", s.timerWidgetAdjust) { s.timerWidgetAdjust = it }
+        if (android.os.Build.VERSION.SDK_INT >= 31 && getSystemService(android.app.AlarmManager::class.java)?.canScheduleExactAlarms() == false) {
+            info(tmr, "Alarms & reminders is off for BLACKGATE, so a timer can ring up to a minute late while the launcher is in the background.")
+            button(tmr, "Allow Alarms & Reminders…", 0xFF0A84FF.toInt()) {
+                runCatching { startActivity(Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM, android.net.Uri.parse("package:$packageName"))) }
+            }
+        }
+        if (getSystemService(android.app.NotificationManager::class.java)?.areNotificationsEnabled() == false)
+            info(tmr, "Notifications are off for BLACKGATE: a finished timer only buzzes for about 10 seconds. Turn them on in Android Settings › Apps.")
+        list.addView(tmr, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(12) })
         val adj = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
         button(adj, "Adjust the Features…", 0xFF0A84FF.toInt()) { rootFrame?.let { FeatureLayoutEditor.show(this, it, s) { rebuild() } } }
         info(adj, "Drag the Dynamic Island, Sidebar and Side Island on a live phone preview.")

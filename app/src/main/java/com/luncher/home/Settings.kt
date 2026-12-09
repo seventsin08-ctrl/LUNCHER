@@ -344,6 +344,14 @@ class Settings(ctx: Context) {
     var blackgateIntro: Boolean
         get() = p.getBoolean("s_bg_intro", true)
         set(v) = put("s_bg_intro", v)
+    /** Timer done: the launcher shows a notification and buzzes until you stop it (instead of asking the Clock app). */
+    var timerDoneAlert: Boolean
+        get() = p.getBoolean("s_timer_alert", true)
+        set(v) = put("s_timer_alert", v)
+    /** Timer widget: tap the ring (when idle) to pick any length with a minute adjuster. */
+    var timerWidgetAdjust: Boolean
+        get() = p.getBoolean("s_timer_adjust", true)
+        set(v) = put("s_timer_adjust", v)
     /** Search: badges you've already seen (or whose app you opened) don't come back until there's something new. */
     var spotlightBadgesHideSeen: Boolean
         get() = p.getBoolean("s_spot_badges_seen", true)
