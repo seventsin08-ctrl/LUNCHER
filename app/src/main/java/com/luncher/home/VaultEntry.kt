@@ -286,7 +286,7 @@ class VaultGateView(private val act: Activity, private val mode: Mode, private v
         addView(sv, LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
         col.addView(TextView(act).apply {
-            text = "ODIN'S VAULT"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.22f
+            text = "BLACKGATE LOCK SYSTEM"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.22f
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
         })
         val dm = act.resources.displayMetrics
@@ -317,7 +317,7 @@ class VaultGateView(private val act: Activity, private val mode: Mode, private v
         if (rs != VaultRecordState.OK || rec == null) {
             heading.text = "Vault credential unavailable"
             sub.text = "The Vault's stored credential is missing or damaged, so it can't be checked. " +
-                "Nothing is unlocked. To reset, open Android Settings › Apps › Apple Launcher › Storage › Clear storage " +
+                "Nothing is unlocked. To reset, open Android Settings › Apps › BLACKGATE LUNCHER › Storage › Clear storage " +
                 "(this removes the Vault and the launcher's own settings), or choose another Home app."
             col.addView(status)
             onCancel?.let { c -> links.addView(link("Close") { c() }); col.addView(links) }
@@ -526,7 +526,7 @@ object VaultDialogs {
         sv.addView(col); root.addView(sv, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         fun header(t: String, sub: String) {
             col.removeAllViews()
-            col.addView(TextView(act).apply { text = "ODIN'S VAULT · REALM CODE"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.2f })
+            col.addView(TextView(act).apply { text = "BLACKGATE LOCK SYSTEM · REALM CODE"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.2f })
             col.addView(TextView(act).apply { text = t; setTextColor(Color.WHITE); textSize = 26f; gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = act.dpx(20) })
@@ -594,7 +594,7 @@ object VaultDialogs {
 
         fun header(t: String, s: String) {
             col.removeAllViews()
-            col.addView(TextView(act).apply { text = "ODIN'S VAULT · VAULT CODE"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.2f })
+            col.addView(TextView(act).apply { text = "BLACKGATE LOCK SYSTEM · VAULT CODE"; setTextColor(0x99FFFFFF.toInt()); textSize = 12f; letterSpacing = 0.2f })
             col.addView(TextView(act).apply { text = t; setTextColor(Color.WHITE); textSize = 26f; gravity = Gravity.CENTER
                 typeface = Typeface.create("sans-serif-light", Typeface.NORMAL) },
                 LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = act.dpx(20) })
@@ -673,7 +673,7 @@ object VaultDialogs {
         }
         choose = {
             header(if (first) "Set up your Vault code" else "Change your Vault code",
-                "This is a separate code that only Apple Launcher checks, after your phone's own unlock. " +
+                "This is a separate code that only BLACKGATE LUNCHER checks, after your phone's own unlock. " +
                     "Someone who knows your phone's PIN still can't open the launcher without it.")
             button("Passcode (6+ digits)", true) { enter(VaultSecretKind.PIN) }
             button("Passphrase (8+ characters)", false) { enter(VaultSecretKind.PASSPHRASE) }

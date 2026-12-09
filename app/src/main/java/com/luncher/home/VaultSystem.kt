@@ -44,7 +44,7 @@ object VaultSystem {
         val i = Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
             .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin(act))
             .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION,
-                "ODIN'S VAULT asks Android to lock the screen after the Home Screen has been unused for the time you choose. " +
+                "BLACKGATE lock system asks Android to lock the screen after the Home Screen has been unused for the time you choose. " +
                     "This only allows \"lock the screen\". Remove it any time in Settings › Security › Device admin apps.")
         runCatching { act.startActivityForResult(i, req) }
     }

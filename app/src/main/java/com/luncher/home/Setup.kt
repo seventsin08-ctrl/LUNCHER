@@ -49,7 +49,7 @@ object Setup {
 
     fun items(ctx: Context): List<Item> {
         val list = ArrayList<Item>()
-        list += Item("home", "Default Home App", "Makes Apple Launcher your Home Screen",
+        list += Item("home", "Default Home App", "Makes BLACKGATE LUNCHER your Home Screen",
             { isDefaultHome(it) }, open = { a -> go(a, Intent(SysSettings.ACTION_HOME_SETTINGS), Intent(SysSettings.ACTION_SETTINGS)) })
         list += Item("notifications", "Notification Access", "Badges, Now Playing, messages in the side island and island live activities",
             { NotificationManagerCompat.getEnabledListenerPackages(it).contains(it.packageName) },

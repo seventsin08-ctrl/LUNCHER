@@ -4,7 +4,7 @@ plugins {
 }
 
 // Update this number for every release; it also controls the installed app name.
-val launcherNumber = "276"
+val launcherNumber = "277"
 
 android {
     namespace = "com.luncher.home"
@@ -14,7 +14,7 @@ android {
         applicationId = "com.applelauncher.home"
         minSdk = 26
         targetSdk = 35
-        versionCode = 281
+        versionCode = 282
         versionName = launcherNumber
         // Only the 64-bit phone chip (all modern phones). The brain engine for the other
         // 3 chip types made the download ~4x bigger.
@@ -35,12 +35,12 @@ android {
     buildTypes {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("launcher")
-            resValue("string", "app_name", "Apple Launcher $launcherNumber")
+            resValue("string", "app_name", "BLACKGATE LUNCHER")
         }
         create("preview") {
             initWith(getByName("debug"))
             applicationIdSuffix = ".preview3"
-            resValue("string", "app_name", "Apple Launcher $launcherNumber")
+            resValue("string", "app_name", "BLACKGATE LUNCHER")
             isDebuggable = true
             signingConfig = signingConfigs.getByName("launcher")
             matchingFallbacks += listOf("debug")
@@ -50,7 +50,7 @@ android {
             isMinifyEnabled = false
             isDebuggable = false
             signingConfig = signingConfigs.getByName("launcher")
-            resValue("string", "app_name", "Apple Launcher $launcherNumber")
+            resValue("string", "app_name", "BLACKGATE LUNCHER")
         }
     }
 

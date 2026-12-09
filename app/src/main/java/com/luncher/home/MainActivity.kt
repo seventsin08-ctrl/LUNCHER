@@ -112,6 +112,9 @@ class MainActivity : Activity() {
         private const val MAX_HOME_PAGES = 101
         private const val KEY_DOCK = "dock"
         private const val KEY_RECENT = "recent"
+        private const val KEY_BADGE_SEEN = "spot_badge_seen"
+        /** Space kept under the App Library's last row (page dots / search pill sit there). */
+        private const val LIBRARY_BOTTOM_DP = 72
         private const val REQ_PHOTO = 4100
         private const val REQ_WIDGET_BIND = 4101
         private const val REQ_WIDGET_CONFIGURE = 4102
@@ -457,6 +460,9 @@ class MainActivity : Activity() {
 
     // ================================================================ lifecycle
 
+    private var pendingHello: Runnable? = null
+    private var libraryIme: ((Int) -> Unit)? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLog.install(this)
@@ -670,6 +676,9 @@ class MainActivity : Activity() {
         // "hello" only when the launcher is set up fresh: first install, or after a reset / imported setup.
         // (Anyone who already saw it in an earlier version counts as set up.)
         // Also once after every update: "hello", then What's New with everything that changed.
+        // BLACKGATE first run (fresh install only): shield intro → optional Support → Home; hello waits for it.
+        val welcomeFirst = settings.blackgateIntro && !WelcomeActivity.isDone(this) && WelcomeActivity.freshInstall(this)
+        if (welcomeFirst) runCatching { startActivity(Intent(this, WelcomeActivity::class.java)); overridePendingTransition(0, 0) }
         val cur = WhatsNew.current(this)
         val seen = prefs.getInt("seen_launcher_version", -1)
         val fresh = !prefs.getBoolean("hello_done", false) && !prefs.contains("hello_seen_version")
@@ -677,7 +686,8 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean("hello_done", true).putInt("seen_launcher_version", cur).apply()
             val from = if (seen in 1 until cur) seen else cur - 1
             // hello → a short tour of the features → what changed in this update
-            root.postDelayed({ showHello { WhatsNew.showTour(this, root) { if (cur > 0) WhatsNew.show(this, root, from, cur) } } }, 300)
+            val hello = Runnable { showHello { WhatsNew.showTour(this, root) { if (cur > 0) WhatsNew.show(this, root, from, cur) } } }
+            if (welcomeFirst) pendingHello = hello else root.postDelayed(hello, 300)
         }
         // 188: every notification pops up in the top Dynamic Island, the island sits on the camera,
         // and the dual (split) island is on. Applied once; the user can change them again after.
@@ -754,6 +764,8 @@ class MainActivity : Activity() {
     override fun onResume() {
         // Back on the Home Screen: the island just stays where it is instead of animating back in.
         if (::island.isInitialized) island.settleInstantly(700)
+        // Back from the BLACKGATE first run: now the hello / tour can play.
+        if (pendingHello != null && WelcomeActivity.isDone(this)) { val h = pendingHello!!; pendingHello = null; root.postDelayed(h, 300) }
         DuoGuard.armed = false
         // Came back because the phone's Recents was closed over Duo: show the Duo App Switcher instead.
         if (DuoGuard.bounced) {
@@ -1900,8 +1912,8 @@ class MainActivity : Activity() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Show the Dynamic Island over apps")
             .setMessage("So the island, your music player, timers and notifications stay at the top in every app, " +
-                "allow \"Display over other apps\" for Apple Launcher.\n\nOn vivo, also allow \"Display pop-up windows\" " +
-                "if it's listed, and keep Apple Launcher unlocked in Recent apps so it isn't closed in the background.")
+                "allow \"Display over other apps\" for BLACKGATE LUNCHER.\n\nOn vivo, also allow \"Display pop-up windows\" " +
+                "if it's listed, and keep BLACKGATE LUNCHER unlocked in Recent apps so it isn't closed in the background.")
             .setPositiveButton("Allow") { _, _ ->
                 runCatching {
                     startActivity(Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
@@ -2112,7 +2124,7 @@ class MainActivity : Activity() {
 
     private fun vaultActivity(left: Int, gen: Int): IslandActivity {
         val accent = if (ThemeEngine.accent == Color.WHITE) 0xFFE8D2A6.toInt() else ThemeEngine.accent
-        return IslandActivity("vault", null, R.drawable.ic_cc_lock, accent, "ODIN'S VAULT", "Securing in ${left}s",
+        return IslandActivity("vault", null, R.drawable.ic_cc_lock, accent, "BLACKGATE LOCK", "Securing in ${left}s",
             "${left}s", false, accent, actions = listOf("Keep unlocked" to { vault?.keepUnlocked(gen) }))
     }
 
@@ -2144,9 +2156,9 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(26).toFloat(); setColor(0xF2141416.toInt()); setStroke(maxOf(1, dp(1)), Color.argb(110, Color.red(accent), Color.green(accent), Color.blue(accent))) }
             elevation = dp(12).toFloat()
             isClickable = true
-            contentDescription = "ODIN'S VAULT warning"
+            contentDescription = "BLACKGATE lock system warning"
         }
-        card.addView(TextView(this).apply { text = "ODIN'S VAULT"; setTextColor(accent); textSize = 12f; letterSpacing = 0.08f
+        card.addView(TextView(this).apply { text = "BLACKGATE LOCK SYSTEM"; setTextColor(accent); textSize = 12f; letterSpacing = 0.08f
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD) })
         card.addView(TextView(this).apply { setTextColor(Color.WHITE); textSize = 17f; fontFeatureSettings = "tnum"
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL) }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { topMargin = dp(2) })
@@ -2642,7 +2654,7 @@ class MainActivity : Activity() {
         }
 
         defaultBanner = TextView(this).apply {
-            text = "Tap here to make Apple Launcher your Home app"
+            text = "Tap here to make BLACKGATE LUNCHER your Home app"
             setTextColor(Color.WHITE)
             textSize = 14f
             gravity = Gravity.CENTER
@@ -2753,6 +2765,7 @@ class MainActivity : Activity() {
             positionOverlay()
             content.setPadding(0, bars.top + islandRoom, 0, bars.bottom)
             searchOverlay.setPadding(dp(16), bars.top + dp(10), dp(16), maxOf(bars.bottom, ime.bottom))
+            libraryIme?.invoke(ime.bottom)
             if (spotlightOn) searchOverlay.post { fitSpotlight() }
             insets
         }
@@ -3555,6 +3568,7 @@ class MainActivity : Activity() {
         prefs.getString(KEY_RECENT, "").orEmpty().split('|').filter { it.isNotEmpty() }
 
     private fun recordRecent(app: AppInfo) {
+        markBadgesSeen(listOf(app.packageName))
         val list = (listOf(app.key) + recentKeys().filter { it != app.key }).take(20)
         // Siri Suggestions learn from when you open each app (last 300 opens, kept on the phone).
         val log = (prefs.getString("launch_log", "").orEmpty().split('\n').filter { it.isNotBlank() } +
@@ -3677,11 +3691,16 @@ class MainActivity : Activity() {
     }
 
     private fun buildLibraryPage(): View {
+        // One owner for the side gutters: 16 dp for the header and field; the scrolling content gets 12 dp
+        // plus 4 dp of its own padding it may draw into, so card shadows and the press-zoom of the first and
+        // last columns are never cut off at the edges.
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(16), dp(6), dp(16), 0)
+            setPadding(dp(12), dp(6), dp(12), 0)
+            clipChildren = false; clipToPadding = false
         }
         val head = LinearLayout(this).apply {
+            setPadding(dp(4), 0, dp(4), 0)
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
@@ -3716,7 +3735,7 @@ class MainActivity : Activity() {
             isSingleLine = true
         }
         col.addView(field, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
-            topMargin = dp(10); bottomMargin = dp(8)
+            topMargin = dp(10); bottomMargin = dp(8); marginStart = dp(4); marginEnd = dp(4)
         })
 
         // Search results (shown while typing) and the smart folders (shown otherwise).
@@ -3726,10 +3745,20 @@ class MainActivity : Activity() {
             adapter = libAdapter
             overScrollMode = View.OVER_SCROLL_NEVER
             visibility = View.GONE
+            // The last row scrolls fully clear of the page dots / search pill below the page.
+            clipToPadding = false; setPadding(dp(4), 0, dp(4), dp(LIBRARY_BOTTOM_DP))
         }
         val categories = android.widget.ScrollView(this).apply {
             overScrollMode = View.OVER_SCROLL_NEVER
             isVerticalScrollBarEnabled = false
+            clipToPadding = false; clipChildren = false
+            setPadding(dp(4), dp(4), dp(4), dp(LIBRARY_BOTTOM_DP))
+        }
+        // Keyboard open for the Library search: shrink the scrolling area so results stay reachable.
+        libraryIme = { imeH ->
+            val extra = maxOf(0, imeH - content.paddingBottom - dp(80))
+            categories.setPadding(dp(4), dp(4), dp(4), dp(LIBRARY_BOTTOM_DP) + extra)
+            list.setPadding(dp(4), 0, dp(4), dp(LIBRARY_BOTTOM_DP) + extra)
         }
         categories.addView(buildLibraryFolders())
         // List style: every app A–Z instead of the smart folders.
@@ -3750,7 +3779,7 @@ class MainActivity : Activity() {
                 list.visibility = View.VISIBLE; categories.visibility = View.GONE
             }
         })
-        val body = FrameLayout(this)
+        val body = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
         body.addView(categories, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         body.addView(list, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
         col.addView(body, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
@@ -6619,7 +6648,7 @@ class MainActivity : Activity() {
 
     private fun askForGestureHelper(feature: String) {
         showContextMenu(null, listOf(
-            MenuItem("Turn on Apple Launcher Gestures for $feature…") {
+            MenuItem("Turn on BLACKGATE LUNCHER Gestures for $feature…") {
                 runCatching { startActivity(Intent(SysSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
             },
             MenuItem("Not Now") {}
@@ -6878,7 +6907,7 @@ class MainActivity : Activity() {
         when {
             !hasNotificationAccess() -> runCatching {
                 startActivity(Intent(SysSettings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                toast("Turn on Apple Launcher to see music and badges")
+                toast("Turn on BLACKGATE LUNCHER to see music and badges")
             }
             mediaController != null -> {
                 val launch = packageManager.getLaunchIntentForPackage(mediaController!!.packageName)
@@ -7351,6 +7380,16 @@ class MainActivity : Activity() {
         return sdState == 2
     }
 
+    private var shownBadgePkgs = emptySet<String>()
+
+    /** Search badges for [pkgs] count as seen (Settings › Search › Hide Seen Badges). */
+    private fun markBadgesSeen(pkgs: Collection<String>) {
+        if (!settings.spotlightBadgesHideSeen || pkgs.isEmpty()) return
+        val counts = HashMap(NotificationService.counts)
+        val seen = BadgeSeen.markSeen(BadgeSeen.parse(prefs.getString(KEY_BADGE_SEEN, "")), counts, pkgs)
+        prefs.edit().putString(KEY_BADGE_SEEN, BadgeSeen.format(seen)).apply()
+    }
+
     /** +1 when a downward swipe opens Search, −1 when Swipe Up Opens Search is on. */
     private fun sdSign() = if (settings.searchSwipeUp) -1f else 1f
 
@@ -7359,8 +7398,15 @@ class MainActivity : Activity() {
         spotBadgeRow.removeAllViews()
         if (!settings.spotlightBadges || !hasNotificationAccess()) { spotBadges.visibility = View.GONE; return }
         val byPkg = allApps.groupBy { it.packageName }
-        val items = NotificationService.counts.entries.filter { it.value > 0 }.sortedByDescending { it.value }
+        val counts = HashMap(NotificationService.counts)
+        val shown = if (settings.spotlightBadgesHideSeen) {
+            val seen = BadgeSeen.reconcile(counts, BadgeSeen.parse(prefs.getString(KEY_BADGE_SEEN, "")))
+            prefs.edit().putString(KEY_BADGE_SEEN, BadgeSeen.format(seen)).apply()
+            BadgeSeen.visible(counts, seen)
+        } else counts.filterValues { it > 0 }
+        val items = shown.entries.sortedByDescending { it.value }
             .mapNotNull { e -> byPkg[e.key]?.firstOrNull()?.let { it to e.value } }.take(10)
+        shownBadgePkgs = items.map { it.first.packageName }.toSet()
         spotBadges.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
         for ((i, pair) in items.withIndex()) {
             val (app, n) = pair
@@ -7369,7 +7415,14 @@ class MainActivity : Activity() {
                 setPadding(dp(5), dp(4), dp(9), dp(4))
                 background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0x24FFFFFF) }
                 contentDescription = "${app.label}, $n notifications"
-                setOnClickListener { v -> launch(app, v) }
+                setOnClickListener { v ->
+                    // Opened: this badge is seen — it slips away, then the app opens.
+                    markBadgesSeen(listOf(app.packageName))
+                    val chip = this
+                    if (anim > 0f) chip.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(dur(160)).setInterpolator(EASE)
+                        .withEndAction { (chip.parent as? android.view.ViewGroup)?.removeView(chip); if (spotBadgeRow.childCount == 0) spotBadges.visibility = View.GONE }.start()
+                    launch(app, v)
+                }
                 setOnTouchListener(pressEffect(this, 0.92f))
             }
             chip.addView(ImageView(this).apply { setImageBitmap(app.icon) }, LinearLayout.LayoutParams(dp(20), dp(20)))
@@ -7469,6 +7522,8 @@ class MainActivity : Activity() {
 
     private fun closeSearch(animate: Boolean = true) {
         markSearching(false)
+        // Badges that were on screen have been seen: they won't come back until something new arrives.
+        markBadgesSeen(shownBadgePkgs); shownBadgePkgs = emptySet()
         if (spotlightOn && searchOverlay.visibility == View.VISIBLE) {
             // Keyboard first, then the card lowers and fades while Home comes back — from the current pose.
             hideSearchKeyboard()
@@ -7872,7 +7927,7 @@ class MainActivity : Activity() {
             MenuItem("Edit Home Screen") { enterEditMode() },
             MenuItem("Add Widgets…") { showRestoreWidgetsMenu(anchor) },
             MenuItem("Manage Pages…") { showPageMenu() },
-            MenuItem("Apple Launcher Settings…") { openSettings() },
+            MenuItem("BLACKGATE LUNCHER Settings…") { openSettings() },
             MenuItem("Volume…") { showVolumePanel() },
             MenuItem("Visual Look Up") { visualLookUp() },
             MenuItem("Use Dark Glass Wallpaper") { applyGlassWallpaper() },
@@ -8567,7 +8622,7 @@ class MainActivity : Activity() {
     /** App Library smart folders: 3 big icons + a mini cluster that opens the whole folder. */
     private fun buildLibraryFolders(): View {
         val groups = AppCategories.build(this, allApps, recentKeys())
-        val grid = GridLayout(this).apply { columnCount = 2 }
+        val grid = GridLayout(this).apply { columnCount = 2; clipChildren = false; useDefaultMargins = false }
         groups.forEachIndexed { index, (name, apps) ->
             val cell = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             // A square glass card sized from the column it actually gets, with its four
@@ -8697,7 +8752,7 @@ class MainActivity : Activity() {
         if (settings.ios("spotlight")) {
             // Better Spotlight (feature 27): the launcher's own settings pages and your photos by name.
             val mine = launcherSettingsMatches(tq)
-            if (mine.isNotEmpty()) { section("Apple Launcher"); mine.forEach { (t, page) -> row("⚙", t, "Apple Launcher Settings") {
+            if (mine.isNotEmpty()) { section("BLACKGATE LUNCHER"); mine.forEach { (t, page) -> row("⚙", t, "BLACKGATE LUNCHER Settings") {
                 runCatching { startActivity(Intent(this, SettingsActivity::class.java).putExtra("page", page)) } } } }
             if (checkSelfPermission(android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED ||
                 (Build.VERSION.SDK_INT < 33 && checkSelfPermission(android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED)) {

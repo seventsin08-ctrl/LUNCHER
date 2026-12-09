@@ -724,7 +724,7 @@ class LandscapeHome(act: Activity, root: FrameLayout, stage: Ios.Stage) : IosLay
             val ok = runCatching { am.ringerMode = pair.second }.isSuccess
             if (!ok) {
                 // Android asks for "Do Not Disturb access" before an app may change Silent mode.
-                android.widget.Toast.makeText(act, "Allow Do Not Disturb access for Apple Launcher to switch modes", android.widget.Toast.LENGTH_LONG).show()
+                android.widget.Toast.makeText(act, "Allow Do Not Disturb access for BLACKGATE LUNCHER to switch modes", android.widget.Toast.LENGTH_LONG).show()
                 runCatching { act.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_POLICY_ACCESS_SETTINGS)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
             }

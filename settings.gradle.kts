@@ -12,5 +12,5 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "Luncher"
+rootProject.name = "BlackgateLuncher"
 include(":app")

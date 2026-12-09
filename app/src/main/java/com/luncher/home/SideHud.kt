@@ -478,7 +478,7 @@ class SideHud(private val act: Activity, private val settings: Settings, private
             if (canSave) {
                 val ok = download(med)
                 if (ok) { text = "${med.emoji}  ${med.label}   ✓ Saved"; performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
-                android.widget.Toast.makeText(act, if (ok) "Saved to Downloads › Apple Launcher" else "Couldn't save — open it in the app",
+                android.widget.Toast.makeText(act, if (ok) "Saved to Downloads › BLACKGATE LUNCHER" else "Couldn't save — open it in the app",
                     android.widget.Toast.LENGTH_SHORT).show()
             } else open()
         }
@@ -498,7 +498,7 @@ class SideHud(private val act: Activity, private val settings: Settings, private
         val values = android.content.ContentValues().apply {
             put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, "AppleLauncher_${System.currentTimeMillis()}.$ext")
             put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mime)
-            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/Apple Launcher")
+            put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS + "/BLACKGATE LUNCHER")
         }
         val out = r.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return false
         var done = false

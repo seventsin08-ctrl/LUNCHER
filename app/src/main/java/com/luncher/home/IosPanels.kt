@@ -135,7 +135,7 @@ class NotificationCenter(act: Activity, root: FrameLayout, stage: Ios.Stage) : I
         }
         if (NotificationService.instance == null) {
             col.addView(card(null, "Notification Centre", "Allow notification access",
-                "Tap to let Apple Launcher show your notifications here", 0xFF0A84FF.toInt()) {
+                "Tap to let BLACKGATE LUNCHER show your notifications here", 0xFF0A84FF.toInt()) {
                 runCatching { act.startActivity(android.content.Intent(android.provider.Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
                     .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) }
                 hide()

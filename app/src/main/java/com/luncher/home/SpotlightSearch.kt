@@ -390,3 +390,27 @@ object SearchActions {
         return Go.Web(t)
     }
 }
+
+/**
+ * Search's notification badges that you've already seen: a badge hides once seen (Search closed while
+ * it was showing), tapped, or its app opened, and returns only when that app's count goes up again.
+ * Counts only — never titles or text. Pure logic, unit-tested; stored as "pkg:count|pkg:count".
+ */
+object BadgeSeen {
+    fun parse(s: String?): Map<String, Int> = s.orEmpty().split('|').mapNotNull { e ->
+        val i = e.lastIndexOf(':'); if (i <= 0) null else e.substring(0, i).let { k -> e.substring(i + 1).toIntOrNull()?.let { k to it } }
+    }.toMap()
+
+    fun format(m: Map<String, Int>): String = m.entries.filter { it.value > 0 }.joinToString("|") { "${it.key}:${it.value}" }
+
+    /** Forget what was cleared: a seen count can't exceed what's there now (so new ones show again later). */
+    fun reconcile(counts: Map<String, Int>, seen: Map<String, Int>): Map<String, Int> =
+        seen.mapNotNull { (k, v) -> val now = counts[k] ?: 0; if (now <= 0) null else k to minOf(v, now) }.toMap()
+
+    /** Apps with unseen notifications and how many are new. */
+    fun visible(counts: Map<String, Int>, seen: Map<String, Int>): Map<String, Int> =
+        counts.mapNotNull { (k, v) -> val n = v - (seen[k] ?: 0); if (n > 0) k to n else null }.toMap()
+
+    fun markSeen(seen: Map<String, Int>, counts: Map<String, Int>, pkgs: Collection<String>): Map<String, Int> =
+        seen + pkgs.mapNotNull { p -> counts[p]?.takeIf { it > 0 }?.let { p to it } }
+}

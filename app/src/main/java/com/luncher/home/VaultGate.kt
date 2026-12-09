@@ -403,7 +403,7 @@ object VaultGate {
     private fun prompt(act: Activity, title: String, cipher: Cipher, done: (Cipher?, String?) -> Unit) {
         if (Build.VERSION.SDK_INT < 28) { done(null, "Not supported"); return }
         val b = android.hardware.biometrics.BiometricPrompt.Builder(act).setTitle(title)
-            .setSubtitle("ODIN'S VAULT · strong biometric")
+            .setSubtitle("BLACKGATE lock system · strong biometric")
             .setNegativeButton("Use Vault code", act.mainExecutor) { _, _ -> done(null, "Cancelled") }
         if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_STRONG)
         val p = runCatching { b.build() }.getOrElse { done(null, "Unavailable"); return }
@@ -424,7 +424,7 @@ object VaultGate {
         if (!bioSupported(act)) { key.fill(0); done(false, "No strong biometric is set up on this phone"); return }
         val cipher = runCatching { Cipher.getInstance("AES/GCM/NoPadding").apply { init(Cipher.ENCRYPT_MODE, newBioKey()) } }
             .getOrElse { key.fill(0); done(false, "Android Keystore refused the key"); return }
-        prompt(act, "Use biometrics for ODIN'S VAULT", cipher) { c, why ->
+        prompt(act, "Use biometrics for BLACKGATE lock system", cipher) { c, why ->
             if (c == null) { key.fill(0); bioDisable(act); done(false, why); return@prompt }
             val ok = runCatching {
                 val ct = c.doFinal(key)
@@ -453,7 +453,7 @@ object VaultGate {
             bioDisable(act); bioInvalidated = true
             done(null, "Biometrics changed on this phone. Enter your Vault code, then turn biometrics on again."); return
         } catch (e: Exception) { done(null, "Biometrics unavailable"); return }
-        prompt(act, "Unlock ODIN'S VAULT", cipher) { c, why ->
+        prompt(act, "Unlock BLACKGATE lock system", cipher) { c, why ->
             if (c == null) { done(null, why); return@prompt }
             val key = runCatching { c.doFinal(Base64.getDecoder().decode(ct)) }.getOrNull()
             if (key == null || !VaultKdf.same(VaultKdf.sha256(key), rec.dekHash)) { key?.fill(0); done(null, "Biometric check failed"); return@prompt }

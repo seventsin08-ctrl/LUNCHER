@@ -130,7 +130,7 @@ class SidebarService : Service() {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setPriority(Notification.PRIORITY_MIN)
             .setShowWhen(false)
-            .setContentTitle("Apple Launcher is running")
+            .setContentTitle("BLACKGATE LUNCHER is running")
             .setContentText("Keeps the island and sidebar on top of your apps")
             .setContentIntent(open)
             .setOngoing(true)

@@ -1,8 +1,8 @@
 <resources>
-    <string name="app_name">Apple Launcher</string>
-    <string name="settings_name">Apple Launcher Settings</string>
-    <string name="accessibility_name">Apple Launcher Gestures</string>
-    <string name="accessibility_description">Lets Apple Launcher open Recents when you swipe up, lock the screen when you double-tap the Home Screen, and pull down notifications. Apple Launcher does not read or collect anything on your screen.</string>
-    <string name="vault_admin_desc">Lets ODIN\'S VAULT lock the screen after the Home Screen has been unused for the time you choose. It can only lock the screen.</string>
-    <string name="vault_name">ODIN\'S VAULT</string>
+    <string name="app_name">BLACKGATE LUNCHER</string>
+    <string name="settings_name">BLACKGATE LUNCHER Settings</string>
+    <string name="accessibility_name">BLACKGATE LUNCHER Gestures</string>
+    <string name="accessibility_description">Lets BLACKGATE LUNCHER open Recents when you swipe up, lock the screen when you double-tap the Home Screen, and pull down notifications. BLACKGATE LUNCHER does not read or collect anything on your screen.</string>
+    <string name="vault_admin_desc">Lets the BLACKGATE lock system lock the screen after the Home Screen has been unused for the time you choose. It can only lock the screen.</string>
+    <string name="vault_name">BLACKGATE lock system</string>
 </resources>

@@ -139,7 +139,7 @@ class VaultController(
         gate()
         if (err != null) {
             // Honest failure: the phone did NOT lock. The Vault gate still holds the launcher.
-            Toast.makeText(act, "ODIN'S VAULT couldn't lock the phone: $err. The Vault code is still required.", Toast.LENGTH_LONG).show()
+            Toast.makeText(act, "BLACKGATE lock system couldn't lock the phone: $err. The Vault code is still required.", Toast.LENGTH_LONG).show()
             return
         }
         // Android accepted; check the keyguard really came up (some phones ignore it in special modes).

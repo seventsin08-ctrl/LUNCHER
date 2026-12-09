@@ -58,7 +58,7 @@ object Backup {
                     }
                 }
                 val meta = JSONObject()
-                    .put("app", "Apple Launcher")
+                    .put("app", "BLACKGATE LUNCHER")
                     .put("format", 1)
                     .put("created", System.currentTimeMillis())
                     .put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
@@ -89,7 +89,7 @@ object Backup {
                 }
             }
         }
-        val values = settings ?: return Result(false, "This file isn't an Apple Launcher setup")
+        val values = settings ?: return Result(false, "This file isn't an BLACKGATE LUNCHER setup")
         // Put the photos into the launcher's own storage so they work on any phone.
         val dir = File(ctx.filesDir, "restored").apply { mkdirs() }
         val restoredMedia = HashMap<String, String>()

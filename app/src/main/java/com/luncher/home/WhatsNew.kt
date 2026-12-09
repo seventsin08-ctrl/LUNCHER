@@ -21,6 +21,14 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        277 to listOf(
+            "BLACKGATE LUNCHER: the launcher has a new name and John's BLACKGATE shield as its app icon (rounded, circle and themed icons)",
+            "First run on a fresh install: a 1.6 s shield intro (Skip any time), then an optional Support screen — “I will donate! 😁” or “Maybe next time 😞”, each with its own animation; both lead Home",
+            "Support and Replay Intro are in Settings › About (with a First-Run Intro switch)",
+            "ODIN'S VAULT is now the BLACKGATE lock system — same Vault code, timers and protection; only the name changed. A “Before you enable” note explains what it protects and how access is regained",
+            "Search badges disappear once you've seen them (closing Search), tap them, or open that app — they come back only for new notifications (Hide Seen Badges switch)",
+            "App Library: the outer columns and card shadows are no longer cut off at the sides, and the last row scrolls fully into view (also with the keyboard open)",
+        ),
         276 to listOf(
             "Dynamic Island colour: Settings › Dynamic Island › Custom Island Color — presets or a full colour wheel with brightness and a live pill preview",
             "Timer, Stopwatch, the timer panels, the side bubble, Clock live activities and the Summary pop-up all use your colour (standard orange when off)",
@@ -618,7 +626,7 @@ object WhatsNew {
     fun between(from: Int, to: Int): List<Pair<Int, List<String>>> =
         notes.entries.filter { it.key in (from + 1)..to }.sortedByDescending { it.key }.map { it.key to it.value }
 
-    /** The card: "What's New in Apple Launcher N" with each version's changes, and Continue. */
+    /** The card: "What's New in BLACKGATE LUNCHER N" with each version's changes, and Continue. */
     fun show(act: Activity, root: FrameLayout, from: Int, to: Int, onDone: (() -> Unit)? = null) {
         fun dp(v: Int) = (v * act.resources.displayMetrics.density).roundToInt()
         // Every version, newest first (what's new in this update is highlighted at the top).
@@ -641,7 +649,7 @@ object WhatsNew {
             typeface = Typeface.create("sans-serif", Typeface.BOLD)
         })
         card.addView(TextView(act).apply {
-            text = "Apple Launcher $to"; textSize = 14f; setTextColor(0x99FFFFFF.toInt()); setPadding(0, dp(2), 0, dp(14))
+            text = "BLACKGATE LUNCHER $to"; textSize = 14f; setTextColor(0x99FFFFFF.toInt()); setPadding(0, dp(2), 0, dp(14))
         })
         val list = LinearLayout(act).apply { orientation = LinearLayout.VERTICAL }
         val accent = ThemeEngine.accent.takeIf { ThemeEngine.colorful } ?: 0xFF0A84FF.toInt()

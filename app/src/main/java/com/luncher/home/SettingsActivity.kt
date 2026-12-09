@@ -45,8 +45,8 @@ class SettingsActivity : Activity() {
         Category("home", "Home Screen & Widgets", 0xFF5E5CE6.toInt(), R.drawable.ic_set_grid, listOf("APPS", "HOME SCREEN", "DOCK", "APP LIBRARY", "WIDGETS")),
         Category("island", "Dynamic Island", 0xFF1C1C1E.toInt(), R.drawable.ic_set_island,
             listOf("DYNAMIC ISLAND", "LANDSCAPE BEHAVIOR", "ISLAND TOOLS", "SIDE ISLAND", "CHAT WINDOW", "ISLAND CONTENT", "ISLAND SERVICES")),
-        Category("vault", "ODIN'S VAULT", 0xFF2C2C2E.toInt(), R.drawable.ic_cc_lock,
-            listOf("ODIN'S VAULT", "REALMS", "AUTOMATIC PROTECTION", "AUTHENTICATION", "PRIVACY & SUPPORT", "APPEARANCE ")),
+        Category("vault", "BLACKGATE LOCK SYSTEM", 0xFF2C2C2E.toInt(), R.drawable.ic_cc_lock,
+            listOf("BLACKGATE LOCK SYSTEM", "REALMS", "AUTOMATIC PROTECTION", "AUTHENTICATION", "PRIVACY & SUPPORT", "APPEARANCE ")),
         Category("sidebar", "Sidebar", 0xFFFF9F0A.toInt(), R.drawable.ic_set_sidebar, listOf("SIDEBAR")),
         Category("motion", "Animations & Gestures", 0xFFFF375F.toInt(), R.drawable.ic_set_hand, listOf("ANIMATIONS", "GESTURES")),
         Category("sound", "Sounds & Haptics", 0xFFFF453A.toInt(), R.drawable.ic_cc_bell, listOf("SOUNDS")),
@@ -148,7 +148,7 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(58), dp(58)))
         val ver = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
         head.addView(TextView(this).apply {
-            text = "Apple Launcher\nVersion $ver · Home Screen, island, widgets & more"
+            text = "BLACKGATE LUNCHER\nVersion $ver · Home Screen, island, widgets & more"
             setTextColor(Color.WHITE); textSize = 15f; setPadding(dp(14), 0, 0, 0)
         }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         list.addView(head, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(18) })
@@ -216,7 +216,7 @@ class SettingsActivity : Activity() {
         if (!RealmStore.primaryActive(this)) {
             val rc = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; background = cardBg() }
             info(rc, "You're in a realm. Its Home Screen, wallpaper, icons and hidden apps are its own; " +
-                "ODIN'S VAULT settings belong to Primary.")
+                "BLACKGATE lock system settings belong to Primary.")
             button(rc, "Lock & Switch Realm", 0xFF0A84FF.toInt()) { lockAndSwitch() }
             list.addView(rc, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(22) })
         }
@@ -491,6 +491,8 @@ class SettingsActivity : Activity() {
                 "exactly or the only matching app — otherwise it searches the web. Off: it opens the first result", s.searchSmartGo) { s.searchSmartGo = it }
             toggle(iosExtra, "Keyboard Opens Right Away", "Off: the keyboard waits until you tap the field, so you see your recent apps first", s.searchKeyboardNow) { s.searchKeyboardNow = it }
             toggle(iosExtra, "Notification Badges", "Apps with notifications, as logos with counts, above the field (needs notification access)", s.spotlightBadges) { s.spotlightBadges = it }
+            toggle(iosExtra, "Hide Seen Badges", "A badge disappears once you've seen it (when you close Search), tap it, or open that app — " +
+                "it comes back only when new notifications arrive", s.spotlightBadgesHideSeen) { s.spotlightBadgesHideSeen = it }
             segment(iosExtra, "Spotlight Recent Apps", listOf("bar" to "Logo Bar", "cards" to "Cards"), s.spotlightRecentsStyle) { s.spotlightRecentsStyle = it }
             toggle(iosExtra, "Search Glide-In", "When Search opens, the suggestions glide up one after another", s.searchCascade) { s.searchCascade = it }
             toggle(iosExtra, "Built-in Keyboard", "Search uses an iPhone-style keyboard (🌐 switches to your phone's keyboard)", s.builtInKeyboard) { s.builtInKeyboard = it; rebuild() }
@@ -734,10 +736,10 @@ class SettingsActivity : Activity() {
             info(
                 gest,
                 if (LuncherAccessibility.instance != null) "Gesture helper is on ✓"
-                else "Double-Tap to Lock needs the Apple Launcher Gestures helper."
+                else "Double-Tap to Lock needs the BLACKGATE LUNCHER Gestures helper."
             )
             if (LuncherAccessibility.instance == null) {
-                button(gest, "Turn On Apple Launcher Gestures…", 0xFF0A84FF.toInt()) {
+                button(gest, "Turn On BLACKGATE LUNCHER Gestures…", 0xFF0A84FF.toInt()) {
                     runCatching { startActivity(Intent(SysSettings.ACTION_ACCESSIBILITY_SETTINGS)) }
                 }
             }
@@ -1034,7 +1036,7 @@ class SettingsActivity : Activity() {
         }
 
         // ---------------- ODIN'S VAULT (home-only inactivity lock; Android owns the lock and credentials)
-        val vHead = section("ODIN'S VAULT")
+        val vHead = section("BLACKGATE LOCK SYSTEM")
         if (vHead.parent != null) buildVault(vHead)
         val rHead = section("REALMS")
         if (rHead.parent != null) buildRealms(rHead)
@@ -1281,7 +1283,7 @@ class SettingsActivity : Activity() {
             "island, theme and every setting. It starts again with the “hello” screen. Export your setup first if you want to keep it.")
         button(hello, "Reset Launcher…", 0xFFFF453A.toInt()) {
             android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
-                .setTitle("Reset Apple Launcher?")
+                .setTitle("Reset BLACKGATE LUNCHER?")
                 .setMessage("Everything goes back to the start. This can't be undone.")
                 .setPositiveButton("Reset") { _, _ ->
                     val lp = getSharedPreferences("luncher", MODE_PRIVATE)
@@ -1330,7 +1332,13 @@ class SettingsActivity : Activity() {
             runCatching { startActivity(Intent(SysSettings.ACTION_HOME_SETTINGS)) }
         }
         val version = runCatching { packageManager.getPackageInfo(packageName, 0).versionName }.getOrNull() ?: ""
-        info(about, "Apple Launcher $version")
+        button(about, "Support BLACKGATE…", 0xFF0A84FF.toInt()) {
+            startActivity(Intent(this, WelcomeActivity::class.java).putExtra(WelcomeActivity.EXTRA_SUPPORT, true))
+        }
+        button(about, "Replay Intro", 0xFF0A84FF.toInt()) { startActivity(Intent(this, WelcomeActivity::class.java)) }
+        toggle(about, "First-Run Intro", "On a fresh install, the BLACKGATE shield intro and the optional Support screen open once " +
+            "before Home", s.blackgateIntro) { s.blackgateIntro = it }
+        info(about, "BLACKGATE LUNCHER $version")
     }
 
     // ================================================================ wallpaper & ringtone pickers
@@ -1649,13 +1657,18 @@ class SettingsActivity : Activity() {
         }))
         hdr.addView(ht, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
         addRow(head, hdr)
-        toggle(head, "Enable Vault", "Home Screen only. After the phone locks, Apple Launcher stays sealed until you enter your " +
+        // Read before enabling: what it protects and how access comes back (text only; the enable flow is unchanged).
+        if (!s.vaultEnabled) info(head, "Before you enable — ${Brand.LOCK} is in beta. This protects access inside ${Brand.APP} " +
+            "(Home, widgets, Settings, search, StandBy, island controls) — not other apps or your files. For device-wide protection, " +
+            "use Android Screen Lock. You regain access with your Vault code or your recovery code; if both are lost, the only reset is " +
+            "Android Settings › Apps › ${Brand.APP} › Storage › Clear storage, which erases the launcher's settings.")
+        toggle(head, "Enable Vault", "Home Screen only. After the phone locks, BLACKGATE LUNCHER stays sealed until you enter your " +
             "separate Vault code — even if someone knows your phone's PIN.", s.vaultEnabled) { on ->
             if (on && rs != VaultRecordState.OK) {
                 // Explicit enrollment first; protection is claimed only once a Vault code exists.
-                VaultDialogs.setup(this) { ok -> if (ok) { s.vaultEnabled = true; toast("Vault code saved. ODIN'S VAULT is on.") }; rebuild() }
-            } else if (on) vaultAuth("Turn on ODIN'S VAULT") { s.vaultEnabled = true }
-            else vaultAuth("Turn off ODIN'S VAULT") { s.vaultEnabled = false; VaultGate.disabled(this) }
+                VaultDialogs.setup(this) { ok -> if (ok) { s.vaultEnabled = true; toast("Vault code saved. BLACKGATE lock system is on.") }; rebuild() }
+            } else if (on) vaultAuth("Turn on BLACKGATE lock system") { s.vaultEnabled = true }
+            else vaultAuth("Turn off BLACKGATE lock system") { s.vaultEnabled = false; VaultGate.disabled(this) }
         }
         if (s.vaultEnabled && !ready.vaultCode)
             button(head, "Set Up Vault Code…", 0xFF0A84FF.toInt()) { VaultDialogs.setup(this) { rebuild() } }
@@ -1669,10 +1682,10 @@ class SettingsActivity : Activity() {
         val actOpts = VaultTiming.ACTIVATE_CHOICES.map { it.toString() to VaultTiming.format(it) } + ("custom" to "Custom…")
         val curAct = s.vaultActivateSec.let { if (it in VaultTiming.ACTIVATE_CHOICES) it.toString() else "custom" }
         chips(auto, "Activate After" + if (curAct == "custom") " · ${VaultTiming.format(s.vaultActivateSec)}" else "", actOpts, curAct) { k ->
-            if (k == "custom") vaultCustomTime() else vaultAuth("Change ODIN'S VAULT timing") { s.vaultActivateSec = VaultTiming.clampActivate(k.toInt()) }
+            if (k == "custom") vaultCustomTime() else vaultAuth("Change BLACKGATE lock system timing") { s.vaultActivateSec = VaultTiming.clampActivate(k.toInt()) }
         }
         chips(auto, "Warning Countdown", VaultTiming.WARNING_CHOICES.map { it.toString() to "${it} s" }, s.vaultWarningSec.toString()) { k ->
-            vaultAuth("Change ODIN'S VAULT warning") { s.vaultWarningSec = VaultTiming.clampWarning(k.toInt()) }
+            vaultAuth("Change BLACKGATE lock system warning") { s.vaultWarningSec = VaultTiming.clampWarning(k.toInt()) }
         }
         info(auto, "Total time until lock: ${VaultTiming.format(s.vaultActivateSec + s.vaultWarningSec)} of no touches on the Home Screen. " +
             "The warning shows a countdown with Keep Unlocked. Leaving the Home Screen cancels it; coming back starts fresh. " +
@@ -1703,7 +1716,7 @@ class SettingsActivity : Activity() {
         } else if (rs == VaultRecordState.NONE) {
             button(auth, "Set Up Vault Code…", 0xFF0A84FF.toInt()) { VaultDialogs.setup(this) { rebuild() } }
         }
-        info(auth, "Your Vault code is checked only by Apple Launcher. Android's screen lock can't be read or compared by apps, " +
+        info(auth, "Your Vault code is checked only by BLACKGATE LUNCHER. Android's screen lock can't be read or compared by apps, " +
             "so pick something different. The recovery code you saved at setup is the way back in if you forget it.")
         if (rs == VaultRecordState.OK) {
             if (Build.VERSION.SDK_INT >= 28 && VaultGate.bioSupported(this)) {
@@ -1727,31 +1740,31 @@ class SettingsActivity : Activity() {
         // PRIVACY & SUPPORT
         val priv = section("PRIVACY & SUPPORT")
         toggle(priv, "Hide Private Previews", "While locked, the floating island and launcher previews stay off the lock screen.",
-            s.vaultHidePreviews) { on -> vaultAuth("Change ODIN'S VAULT privacy") { s.vaultHidePreviews = on } }
+            s.vaultHidePreviews) { on -> vaultAuth("Change BLACKGATE lock system privacy") { s.vaultHidePreviews = on } }
         info(priv, "Lock capability: ${if (ready.lockAuthorized) "Allowed (device admin: lock the screen only)" else "Not allowed"}" +
             "\nPhone screen lock: ${if (ready.deviceSecure) "Set" else "Not set"}" +
             "\nVault code: ${if (rs == VaultRecordState.OK) "Set" else "Not set"} · Failed tries: ${VaultGate.failures(this)}" +
             "\nEmergency access: System (Android's lock screen keeps Emergency call)" +
-            "\nScope: protects Apple Launcher (Home, widgets, Settings, search, StandBy, island controls) — not other apps, " +
+            "\nScope: protects BLACKGATE LUNCHER (Home, widgets, Settings, search, StandBy, island controls) — not other apps, " +
             "notifications or Android's own controls.")
         if (ready.lockAuthorized) button(priv, "Remove Lock Permission", 0xFFFF453A.toInt()) {
-            vaultAuth("Remove ODIN'S VAULT lock permission") { VaultSystem.removeLockPermission(this) }
+            vaultAuth("Remove BLACKGATE lock system lock permission") { VaultSystem.removeLockPermission(this) }
         } else button(priv, "Allow Locking the Screen…", 0xFF0A84FF.toInt()) { VaultSystem.requestLockPermission(this, REQ_VAULT_ADMIN) }
         toggle(priv, "Lock Again If Left Sealed", "If anyone leaves the Vault code screen without the code (another app, the " +
             "notification shade, unpinning…), after 2 seconds the Vault screen comes back and the phone locks again. " +
             "Never during a phone call, and never while you're typing on the Vault screen.", s.vaultEnforce) { on ->
-            vaultAuth("Change ODIN'S VAULT enforcement") { s.vaultEnforce = on }
+            vaultAuth("Change BLACKGATE lock system enforcement") { s.vaultEnforce = on }
         }
         toggle(priv, "Pin While Sealed", "Shows \"Pin this screen\" on the Vault code screen. Pinned, swipe up, Recents and " +
             "the notification shade are blocked until the right Vault code. Android always keeps its own escape " +
             "(hold Back + Recents, or swipe up and hold) — turn on \"Ask for PIN before unpinning\" in Android's App pinning " +
             "settings so that escape goes to the phone's lock screen.", s.vaultPinGate) { on ->
-            vaultAuth("Change ODIN'S VAULT pinning") { s.vaultPinGate = on }
+            vaultAuth("Change BLACKGATE lock system pinning") { s.vaultPinGate = on }
         }
         toggle(priv, "Ask To Pin Automatically", "Off: pinning only happens when you tap \"Pin this screen\". On: the launcher " +
             "asks once each time the Vault seals. Android shows its own \"Pin app?\" every time an app pins itself — apps " +
             "can't skip it — so this is off by default. Lock Again If Left Sealed still protects either way.", s.vaultPinAuto) { on ->
-            vaultAuth("Change ODIN'S VAULT pinning") { s.vaultPinAuto = on }
+            vaultAuth("Change BLACKGATE lock system pinning") { s.vaultPinAuto = on }
         }
         button(priv, "Android App Pinning Settings…", 0xFF0A84FF.toInt()) {
             runCatching { startActivity(Intent(android.provider.Settings.ACTION_SECURITY_SETTINGS)) }
@@ -1760,11 +1773,11 @@ class SettingsActivity : Activity() {
         button(priv, "Lock Now", 0xFFFF9F0A.toInt()) {
             android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
                 .setTitle("Lock the phone now?")
-                .setMessage("Android locks the screen right away. After you unlock the phone, Apple Launcher asks for your Vault code.")
+                .setMessage("Android locks the screen right away. After you unlock the phone, BLACKGATE LUNCHER asks for your Vault code.")
                 .setPositiveButton("Lock Now") { _, _ -> vaultLockNow() }
                 .setNegativeButton("Cancel", null).show()
         }
-        info(priv, "Forgot both the Vault code and the recovery code? Android Settings › Apps › Apple Launcher › Storage › Clear storage " +
+        info(priv, "Forgot both the Vault code and the recovery code? Android Settings › Apps › BLACKGATE LUNCHER › Storage › Clear storage " +
             "resets the Vault (and the launcher's own settings). The Vault never unseals itself.")
 
         // APPEARANCE (trailing space keeps this title distinct from the main Appearance page's section)
@@ -1787,7 +1800,7 @@ class SettingsActivity : Activity() {
         // A durable Vault challenge first (so the gate holds even if Android refuses), then Android's lock.
         if (s.vaultEnabled) VaultGate.arm(this)
         val err = VaultSystem.lockNow(this)
-        toast(if (err == null) "ODIN'S VAULT asked Android to lock" else "Couldn't lock the phone: $err" +
+        toast(if (err == null) "BLACKGATE lock system asked Android to lock" else "Couldn't lock the phone: $err" +
             if (s.vaultEnabled && VaultGate.enrolled(this)) ". The Vault code is still required." else "")
         if (s.vaultEnabled) VaultGate.blockIfRequired(this)
     }
@@ -1809,7 +1822,7 @@ class SettingsActivity : Activity() {
         }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(12) })
         android.app.AlertDialog.Builder(this, R.style.Theme_Luncher_Dialog)
             .setTitle("Activate After").setView(col)
-            .setPositiveButton("Set") { _, _ -> vaultAuth("Change ODIN'S VAULT timing") { s.vaultActivateSec = VaultTiming.clampActivate(steps[idx]) } }
+            .setPositiveButton("Set") { _, _ -> vaultAuth("Change BLACKGATE lock system timing") { s.vaultActivateSec = VaultTiming.clampActivate(steps[idx]) } }
             .setNegativeButton("Cancel") { _, _ -> rebuild() }.show()
     }
 
@@ -2102,7 +2115,7 @@ class SettingsActivity : Activity() {
         val active = ThemeStore.activeId(this)
         val list = ThemeStore.all(this)
         info(card, "A theme keeps how the launcher looks and where things are: wallpaper, icons, glass, island, " +
-            "pages, folders, dock and widget places. Reminders, timers, ODIN'S VAULT, Focus, hidden apps and " +
+            "pages, folders, dock and widget places. Reminders, timers, BLACKGATE lock system, Focus, hidden apps and " +
             "permissions are yours and never change when you switch.")
         for (t in list) {
             val row = LinearLayout(this).apply {
@@ -2135,7 +2148,7 @@ class SettingsActivity : Activity() {
                 .setTitle("Restore Default?")
                 .setMessage("Brings back your pages, folders, widget places, icons, island and look exactly as saved when themes " +
                     "arrived, as a new editable theme “Restored Default”. Your other themes stay. Reminders, timers and " +
-                    "ODIN'S VAULT are not affected. The launcher restarts.$wallNote")
+                    "BLACKGATE lock system are not affected. The launcher restarts.$wallNote")
                 .setPositiveButton("Restore") { _, _ -> applyTheme(ThemeStore.DEFAULT_ID) }
                 .setNegativeButton("Cancel", null).show()
         }
@@ -2288,7 +2301,7 @@ class SettingsActivity : Activity() {
     // ================================================================ ODIN'S VAULT › Realms (owner only)
 
     private fun lockAndSwitch() {
-        if (!s.vaultEnabled || !VaultGate.enrolled(this)) { toast("ODIN'S VAULT is off"); return }
+        if (!s.vaultEnabled || !VaultGate.enrolled(this)) { toast("BLACKGATE lock system is off"); return }
         VaultGate.arm(this)
         startActivity(Intent(this, MainActivity::class.java)
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
@@ -2311,7 +2324,7 @@ class SettingsActivity : Activity() {
         val realms = RealmStore.list(this)
         info(card, "One Vault screen, separate Home Screens. The code you type decides which realm opens — there's no " +
             "chooser and no hint. Each realm has its own wallpaper, icons, layout, hidden apps and Simple Mode settings. " +
-            "Only Primary can manage realms or change ODIN'S VAULT.")
+            "Only Primary can manage realms or change BLACKGATE lock system.")
         fun realmRow(name: String, sub: String, color: Int, onClick: (() -> Unit)?) {
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL

@@ -340,6 +340,14 @@ class Settings(ctx: Context) {
     var toolsScale: Int
         get() = p.getInt("s_tools_scale", 100)
         set(v) = put("s_tools_scale", v)
+    /** BLACKGATE first run: shield intro + optional Support screen once, on a fresh install. */
+    var blackgateIntro: Boolean
+        get() = p.getBoolean("s_bg_intro", true)
+        set(v) = put("s_bg_intro", v)
+    /** Search: badges you've already seen (or whose app you opened) don't come back until there's something new. */
+    var spotlightBadgesHideSeen: Boolean
+        get() = p.getBoolean("s_spot_badges_seen", true)
+        set(v) = put("s_spot_badges_seen", v)
     /** Dynamic Island accent (Timer, Stopwatch, timer panels, side bubble): off = the standard orange. */
     var islandAccentCustom: Boolean
         get() = p.getBoolean("s_island_accent_on", false)

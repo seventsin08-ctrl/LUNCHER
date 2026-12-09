@@ -1,6 +1,8 @@
-# Apple Launcher
+# BLACKGATE LUNCHER
 
-An Android home-screen launcher with an iPhone-style "dark clear glass" look:
+<img src="app/src/main/res/drawable-nodpi/blackgate_shield.png" width="96" alt="BLACKGATE shield">
+
+BLACKGATE LUNCHER (formerly BLACKGATE LUNCHER, by John) is an Android home-screen launcher with a black, graphite and silver "dark clear glass" look:
 monochrome glass app icons, photo widgets, a live calendar widget, a live
 analog clock icon, a batteries ring widget, a frosted dock, swipe-down search,
 and an App Library page.
@@ -10,8 +12,8 @@ and an App Library page.
 1. On your Android phone, open the repo's **Releases** page and download
    `Luncher.apk` from the **latest** release.
 2. Open the file. If Android asks, allow "Install unknown apps" for your browser/files app.
-3. Open **Luncher**, then tap the banner at the top (or press Home) and pick
-   **Luncher** as your default Home app.
+3. Open **BLACKGATE LUNCHER**, then tap the banner at the top (or press Home) and pick
+   **BLACKGATE LUNCHER** as your default Home app.
 4. Long-press an empty spot on the home screen → **Use Dark Glass Wallpaper**
    to get the smoky gray background from the reference look.
 
@@ -60,5 +62,5 @@ recent-apps screen are unchanged.
 GitHub Actions builds the APK on every push (`.github/workflows/build.yml`).
 Locally: `./gradlew assembleDebug` (requires the Android SDK).
 For a separate installation alongside the earlier launcher and preview, build
-`assemblePreview`; its app name is Apple Launcher Preview 2 and its application
+`assemblePreview`; its app name is BLACKGATE LUNCHER Preview 2 and its application
 ID ends in `.preview2`.
