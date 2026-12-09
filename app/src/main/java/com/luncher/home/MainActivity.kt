@@ -71,6 +71,7 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
 import android.widget.FrameLayout
 import android.widget.GridLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.PopupMenu
@@ -952,7 +953,14 @@ class MainActivity : Activity() {
     }
 
     @Deprecated("Launcher handles back itself")
-    override fun onBackPressed() { if (vaultGateView != null) return; Gilbert.panelClose?.let { it(); return }; goHome() }
+    override fun onBackPressed() {
+        if (vaultGateView != null) return; Gilbert.panelClose?.let { it(); return }
+        // Spotlight: Back hides the built-in keyboard first; a second Back closes Search.
+        if (spotlightOn && searchOverlay.visibility == View.VISIBLE && ::appleKeys.isInitialized && appleKeys.visibility == View.VISIBLE) {
+            hideSearchKeyboard(); searchField.clearFocus(); spotCard.requestFocus(); return
+        }
+        goHome()
+    }
 
     private val holo by lazy {
         HoloSettings(this, root) { (0 until root.childCount).map { root.getChildAt(it) } }
@@ -1057,6 +1065,7 @@ class MainActivity : Activity() {
             }
             return true
         }
+        if (handleSearchDrag(ev)) return true
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> scheduleHomeHold(ev.rawX, ev.rawY)
             MotionEvent.ACTION_MOVE -> if (hypot(ev.rawX - holdX, ev.rawY - holdY) > dp(10)) cancelHomeHold()
@@ -2918,16 +2927,17 @@ class MainActivity : Activity() {
         spotClose = TextView(this).apply {
             text = "✕"; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-            background = GradientDrawable().apply {
+            // 44 dp touch target around a 34 dp button.
+            background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(0xF2323235.toInt()); setStroke(maxOf(1, dp(1)), 0x4DFFFFFF)
-            }
+            }, dp(5))
             elevation = dp(24).toFloat()
             contentDescription = "Close Search"
             visibility = View.GONE
             setOnClickListener { closeSearch() }
             setOnTouchListener(pressEffect(this, 0.86f))
         }
-        spotWrap.addView(spotClose, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END))
+        spotWrap.addView(spotClose, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
         spotTop = View(this); spotBottom = View(this)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2954,6 +2964,14 @@ class MainActivity : Activity() {
             setOnClickListener { closeSearch() }
         }
         row.addView(cancel, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
+        searchRow = row
+        // Apps with notifications (icon + count), above the field. Only with notification access.
+        spotBadgeRow = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        spotBadges = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false; overScrollMode = View.OVER_SCROLL_NEVER; visibility = View.GONE
+            addView(spotBadgeRow)
+        }
+        spotCard.addView(spotBadges, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { bottomMargin = dp(10) })
         spotCard.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
 
         calcRow = TextView(this).apply {
@@ -3044,6 +3062,7 @@ class MainActivity : Activity() {
         searchOverlay.addView(appleKeys, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             marginStart = -dp(10); marginEnd = -dp(10); bottomMargin = dp(12); topMargin = dp(6) })
         // Tapping the field brings the built-in keyboard back.
+        searchField.setOnFocusChangeListener { _, has -> if (has && spotlightOn && searchOverlay.visibility == View.VISIBLE) showSearchKeyboard() }
         searchField.setOnClickListener {
             if (settings.builtInKeyboard && appleKeys.visibility != View.VISIBLE && !searchField.showSoftInputOnFocus) {
                 appleKeys.visibility = View.VISIBLE; appleKeys.animateIn() }
@@ -7077,6 +7096,20 @@ class MainActivity : Activity() {
     private lateinit var spotBar: SpotlightLogoBar
     private lateinit var searchCancel: TextView
     private var spotlightOn = false
+    // Search motion: one progress value (0 Home … 1 open) drives Home, the dim layer and the card.
+    private var searchP = 0f
+    private var revealAnim: ValueAnimator? = null
+    private var spotCascaded = false
+    private lateinit var searchRow: View
+    private lateinit var spotBadges: HorizontalScrollView
+    private lateinit var spotBadgeRow: LinearLayout
+    private var cardOrderSpot: Boolean? = null
+    // Swipe-to-Search tracking (0 idle, 1 watching, 2 dragging).
+    private var sdState = 0
+    private var sdOpening = true
+    private var sdEither = false
+    private var sdX = 0f; private var sdY = 0f; private var sdLockY = 0f; private var sdStartP = 0f
+    private var sdVt: android.view.VelocityTracker? = null
 
     /** Search opening: the heading, then each row, fades up 14 dp — 22 ms apart, Apple ease. */
     private fun cascadeSearchRows() {
@@ -7093,12 +7126,235 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun openSearch() {
-        if (::island.isInitialized) island.setSearching(true)
-        ToolsBar.current?.setSearching(true)
-        searchingNow = true; tapZone?.setHidden(true)
+    private fun markSearching(on: Boolean) {
+        if (::island.isInitialized) island.setSearching(on)
+        ToolsBar.current?.setSearching(on)
+        searchingNow = on; tapZone?.setHidden(if (on) true else GameState.playing)
         updateGilbertMood()
-        applySearchStyle(settings.spotlightSearch)
+    }
+
+    /** Spotlight: everything ready at progress 0 (Home untouched), keyboard hidden until the field is tapped. */
+    private fun prepareSpotlight() {
+        markSearching(true)
+        applySearchStyle(true)
+        searchField.setText("")
+        searchExtras.removeAllViews()
+        calcRow.visibility = View.GONE
+        refreshSpotRecents(); refreshSpotBadges()
+        filterSearch("")
+        searchResultsView.stopScroll(); searchResultsView.scrollToPosition(0)
+        revealAnim?.cancel()
+        Motion.cancel(content); content.animate().cancel()
+        Motion.cancel(spotWrap); spotWrap.animate().cancel(); spotWrap.scaleX = 1f; spotWrap.scaleY = 1f
+        searchOverlay.animate().cancel(); searchOverlay.alpha = 1f; searchOverlay.translationY = 0f
+        appleKeys.visibility = View.GONE
+        searchField.showSoftInputOnFocus = !settings.builtInKeyboard
+        searchField.clearFocus(); spotCard.requestFocus()
+        imm().hideSoftInputFromWindow(searchField.windowToken, 0)
+        spotCascaded = false
+        searchOverlay.visibility = View.VISIBLE
+        searchOverlay.post { fitSpotlight() }
+    }
+
+    /** Poses Home, the dim layer and the card for progress [p] (see [SearchReveal]). */
+    private fun applyReveal(p: Float) {
+        searchP = p
+        val dens = resources.displayMetrics.density
+        content.alpha = SearchReveal.homeAlpha(p)
+        val sc = SearchReveal.homeScale(p); content.scaleX = sc; content.scaleY = sc
+        searchOverlay.setBackgroundColor(Color.argb((SearchReveal.dim(p) * 255).toInt(), 0, 0, 0))
+        spotWrap.alpha = SearchReveal.panelAlpha(p)
+        spotWrap.translationY = SearchReveal.panelLiftDp(p) * dens
+        val ra = SearchReveal.rowAlpha(p); val rl = SearchReveal.rowLiftDp(p) * dens
+        for (v in arrayOf<View>(spotBadges, spotBar, spotRecents)) { v.alpha = ra; v.translationY = rl }
+        val ca = SearchReveal.remap(p, 0.5f, 1f)
+        spotClose.alpha = ca; spotClose.scaleX = 0.6f + 0.4f * ca; spotClose.scaleY = spotClose.scaleX
+        if (p >= 0.4f && !spotCascaded) {
+            spotCascaded = true
+            if (settings.searchCascade && anim > 0f) { if (useLogoBar()) spotBar.cascade { dur(it) } else spotRecents.cascade({ dur(it) }, EASE) }
+        }
+        if (p < 0.05f) spotCascaded = false
+    }
+
+    /** Eases from the current pose to [target] (1 open, 0 Home) — the same motion for every case. */
+    private fun settleSearch(target: Float) {
+        revealAnim?.cancel()
+        val from = searchP
+        if (anim == 0f || kotlin.math.abs(from - target) < 0.001f) { applyReveal(target); onSearchSettled(target); return }
+        revealAnim = ValueAnimator.ofFloat(from, target).apply {
+            duration = dur(SearchReveal.settleMs(from, target))
+            interpolator = EASE
+            addUpdateListener { applyReveal(it.animatedValue as Float) }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                var cancelled = false
+                override fun onAnimationCancel(a: android.animation.Animator) { cancelled = true }
+                override fun onAnimationEnd(a: android.animation.Animator) { if (!cancelled) onSearchSettled(target) }
+            })
+            start()
+        }
+    }
+
+    private fun onSearchSettled(target: Float) {
+        if (target >= 1f) {
+            if (settings.searchKeyboardNow) { searchField.requestFocus(); showSearchKeyboard() }
+        } else finishSpotlightClose()
+    }
+
+    private fun finishSpotlightClose() {
+        revealAnim?.cancel(); revealAnim = null
+        searchOverlay.visibility = View.GONE
+        searchP = 0f
+        content.alpha = 1f; content.scaleX = 1f; content.scaleY = 1f
+        spotWrap.alpha = 1f; spotWrap.translationY = 0f
+    }
+
+    /** Shows the keyboard for the field: the launcher's own (Built-in Keyboard) or the phone's. */
+    private fun showSearchKeyboard() {
+        if (settings.builtInKeyboard) {
+            imm().hideSoftInputFromWindow(searchField.windowToken, 0)
+            if (appleKeys.visibility != View.VISIBLE) {
+                applyKeyboardSize()
+                appleKeys.reset(); appleKeys.visibility = View.VISIBLE
+                if (anim > 0f) appleKeys.animateIn() else { appleKeys.alpha = 1f; appleKeys.translationY = 0f }
+                searchOverlay.post { fitSpotlight() }
+            }
+        } else {
+            appleKeys.visibility = View.GONE
+            searchField.post { imm().showSoftInput(searchField, InputMethodManager.SHOW_IMPLICIT) }
+        }
+    }
+
+    private fun hideSearchKeyboard() {
+        imm().hideSoftInputFromWindow(searchField.windowToken, 0)
+        if (::appleKeys.isInitialized && appleKeys.visibility == View.VISIBLE) {
+            if (anim > 0f) appleKeys.animate().translationY(dp(80).toFloat()).alpha(0f).setDuration(dur(180)).setInterpolator(EASE)
+                .withEndAction { appleKeys.visibility = View.GONE; fitSpotlight() }.start()
+            else { appleKeys.visibility = View.GONE; fitSpotlight() }
+        }
+    }
+
+    private fun inside(v: View, ev: MotionEvent): Boolean {
+        if (v.visibility != View.VISIBLE || !v.isShown) return false
+        val l = IntArray(2); v.getLocationOnScreen(l)
+        return ev.rawX >= l[0] && ev.rawX <= l[0] + v.width && ev.rawY >= l[1] && ev.rawY <= l[1] + v.height
+    }
+
+    /**
+     * Swipe-to-Search: after the touch slop, a downward swipe on Home drives the reveal (160 dp = fully
+     * open); an upward swipe on the open card (not in the results or the app bar) drives it back. A new
+     * touch during a settle picks it up from where it is. Release: fling ≥ 900 dp/s, else the 0.45 mark.
+     */
+    private fun handleSearchDrag(ev: MotionEvent): Boolean {
+        if (!settings.spotlightSearch || !settings.searchDrag) return false
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                sdState = 0; sdVt?.recycle(); sdVt = null
+                val shown = searchOverlay.visibility == View.VISIBLE && spotlightOn
+                if (shown) {
+                    sdEither = revealAnim?.isRunning == true
+                    if (!sdEither && (inside(searchResultsView, ev) || inside(spotBar, ev) || inside(spotRecents, ev) || inside(spotBadges, ev))) return false
+                    sdOpening = false
+                } else {
+                    if (settings.swipeDown != "search" || overlayOpen() || editMode || drag != null || widgetDrag != null) return false
+                    if (::island.isInitialized && island.hit(ev.rawX, ev.rawY)) return false
+                    if (SmartStackView.touching) return false
+                    if (pages.getOrNull(pager.currentItem) is Page.Library) return false
+                    if (settings.ios("nc") && ev.rawY < root.height * 0.22f) return false
+                    sdOpening = true; sdEither = false
+                }
+                sdState = 1; sdX = ev.rawX; sdY = ev.rawY
+                sdVt = android.view.VelocityTracker.obtain().also { it.addMovement(ev) }
+                return false
+            }
+            MotionEvent.ACTION_MOVE -> {
+                if (sdState == 0) return false
+                sdVt?.addMovement(ev)
+                if (sdState == 1) {
+                    val dx = ev.rawX - sdX; val dy = ev.rawY - sdY
+                    if (hypot(dx, dy) < android.view.ViewConfiguration.get(this).scaledTouchSlop) return false
+                    val vertical = abs(dy) > abs(dx) * 1.3f
+                    val ok = vertical && (sdEither || (sdOpening && dy > 0) || (!sdOpening && dy < 0))
+                    if (!ok) { sdState = 0; sdVt?.recycle(); sdVt = null; return false }
+                    // Locked to the vertical axis: from here the finger drives Search.
+                    sdState = 2; sdLockY = ev.rawY
+                    cancelHomeHold()
+                    val cancel = MotionEvent.obtain(ev).apply { action = MotionEvent.ACTION_CANCEL }
+                    super.dispatchTouchEvent(cancel); cancel.recycle()
+                    revealAnim?.cancel()
+                    if (searchOverlay.visibility != View.VISIBLE || !spotlightOn) { prepareSpotlight(); applyReveal(0f) }
+                    else { markSearching(true); if (dy < 0) hideSearchKeyboard() }
+                    sdStartP = searchP
+                }
+                applyReveal(SearchReveal.progress(sdStartP, (ev.rawY - sdLockY) / resources.displayMetrics.density))
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                val was = sdState; sdState = 0
+                val vt = sdVt; sdVt = null
+                if (was != 2) { vt?.recycle(); return false }
+                val d = resources.displayMetrics.density
+                vt?.addMovement(ev); vt?.computeCurrentVelocity(1000)
+                val vy = (vt?.yVelocity ?: 0f) / d
+                vt?.recycle()
+                val target = if (ev.actionMasked == MotionEvent.ACTION_CANCEL) (if (searchP >= SearchReveal.OPEN_AT) 1f else 0f)
+                    else SearchReveal.settleTarget(searchP, vy, (ev.rawY - sdLockY) / d)
+                if (target >= 1f) { markSearching(true); settleSearch(1f) } else closeSearch()
+                return true
+            }
+        }
+        return sdState == 2
+    }
+
+    /** Apps with notifications right now, as small logos with counts (needs notification access). */
+    private fun refreshSpotBadges() {
+        spotBadgeRow.removeAllViews()
+        if (!settings.spotlightBadges || !hasNotificationAccess()) { spotBadges.visibility = View.GONE; return }
+        val byPkg = allApps.groupBy { it.packageName }
+        val items = NotificationService.counts.entries.filter { it.value > 0 }.sortedByDescending { it.value }
+            .mapNotNull { e -> byPkg[e.key]?.firstOrNull()?.let { it to e.value } }.take(10)
+        spotBadges.visibility = if (items.isEmpty()) View.GONE else View.VISIBLE
+        for ((i, pair) in items.withIndex()) {
+            val (app, n) = pair
+            val chip = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(5), dp(4), dp(9), dp(4))
+                background = GradientDrawable().apply { cornerRadius = dp(14).toFloat(); setColor(0x24FFFFFF) }
+                contentDescription = "${app.label}, $n notifications"
+                setOnClickListener { v -> launch(app, v) }
+                setOnTouchListener(pressEffect(this, 0.92f))
+            }
+            chip.addView(ImageView(this).apply { setImageBitmap(app.icon) }, LinearLayout.LayoutParams(dp(20), dp(20)))
+            chip.addView(TextView(this).apply {
+                text = if (n > 99) "99+" else "$n"; setTextColor(Color.WHITE); textSize = 12f
+                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL); setPadding(dp(6), 0, 0, 0)
+            })
+            spotBadgeRow.addView(chip, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { if (i > 0) leftMargin = dp(8) })
+        }
+    }
+
+    /** Spotlight keeps app and web actions right under the field; extras (photos, settings…) follow. */
+    private fun orderSearchCard(spot: Boolean) {
+        if (cardOrderSpot == spot) return
+        cardOrderSpot = spot
+        val order = if (spot) listOf(spotBadges, searchRow, calcRow, searchHeader, searchResultsView, webRow, searchExtras, spotRecents, spotBar)
+            else listOf(spotBadges, searchRow, calcRow, searchExtras, searchHeader, searchResultsView, webRow, spotRecents, spotBar)
+        val params = order.associateWith { it.layoutParams }
+        val lt = searchOverlay.layoutTransition; searchOverlay.layoutTransition = null
+        spotCard.removeAllViews()
+        for (v in order) spotCard.addView(v, params[v])
+        searchOverlay.layoutTransition = lt
+    }
+
+    private fun openSearch() {
+        if (settings.spotlightSearch) {
+            if (searchOverlay.visibility == View.VISIBLE && spotlightOn) { markSearching(true); settleSearch(1f); return }
+            prepareSpotlight()
+            applyReveal(0f)
+            settleSearch(1f)
+            return
+        }
+        markSearching(true)
+        applySearchStyle(false)
         searchField.setText("")
         // Start clean every time: nothing left over from the last search can shift the list.
         searchExtras.removeAllViews()
@@ -7163,10 +7419,14 @@ class MainActivity : Activity() {
     }
 
     private fun closeSearch(animate: Boolean = true) {
-        if (::island.isInitialized) island.setSearching(false)
-        ToolsBar.current?.setSearching(false)
-        searchingNow = false; tapZone?.setHidden(GameState.playing)
-        updateGilbertMood()
+        markSearching(false)
+        if (spotlightOn && searchOverlay.visibility == View.VISIBLE) {
+            // Keyboard first, then the card lowers and fades while Home comes back — from the current pose.
+            hideSearchKeyboard()
+            searchField.clearFocus()
+            if (!animate || anim == 0f) { revealAnim?.cancel(); applyReveal(0f); finishSpotlightClose() } else settleSearch(0f)
+            return
+        }
         imm().hideSoftInputFromWindow(searchField.windowToken, 0)
         searchField.clearFocus()
         if (::appleKeys.isInitialized && appleKeys.visibility == View.VISIBLE && animate && anim > 0f)
@@ -7233,9 +7493,11 @@ class MainActivity : Activity() {
             val bar = useLogoBar()
             spotRecents.visibility = if (!typing && !bar && spotRecents.hasApps) View.VISIBLE else View.GONE
             spotBar.visibility = if (!typing && bar && spotBar.hasApps) View.VISIBLE else View.GONE
-            searchHeader.visibility = if (typing) View.VISIBLE else View.GONE
+            searchHeader.visibility = if (typing && searchResults.isNotEmpty()) View.VISIBLE else View.GONE
             searchResultsView.visibility = if (typing) View.VISIBLE else View.GONE
-        }
+            searchExtras.visibility = if (typing) View.VISIBLE else View.GONE
+            fitSpotlight()
+        } else searchExtras.visibility = View.VISIBLE
     }
 
     /** Switches Search between the classic full screen and the centred Spotlight card. */
@@ -7243,17 +7505,25 @@ class MainActivity : Activity() {
         spotlightOn = spot
         fun lp(v: View, h: Int, w: Float) { (v.layoutParams as LinearLayout.LayoutParams).let { it.height = h; it.weight = w; v.layoutParams = it } }
         if (spot) {
-            lp(spotTop, 0, 1f); lp(spotBottom, 0, 1.25f); lp(spotWrap, LinearLayout.LayoutParams.WRAP_CONTENT, 0f)
+            // The field stays anchored: a fixed gap above the card (set in fitSpotlight), the rest below.
+            lp(spotTop, (lastSpotTop.takeIf { it > 0 } ?: dp(96)), 0f); lp(spotBottom, 0, 1f); lp(spotWrap, LinearLayout.LayoutParams.WRAP_CONTENT, 0f)
             (spotCard.layoutParams as FrameLayout.LayoutParams).let {
-                it.height = FrameLayout.LayoutParams.WRAP_CONTENT; it.topMargin = dp(14); it.marginEnd = dp(14); it.marginStart = dp(4); spotCard.layoutParams = it }
+                it.height = FrameLayout.LayoutParams.WRAP_CONTENT; it.topMargin = dp(18); it.marginEnd = dp(18); it.marginStart = dp(2); spotCard.layoutParams = it }
+            orderSearchCard(true)
+            searchField.minHeight = dp(52)
+            searchHeader.text = "Apps"
+            // Rows keep their place by app; new ones fade in (120 ms), leaving ones fade out, moves glide.
+            searchResultsView.itemAnimator = androidx.recyclerview.widget.DefaultItemAnimator().apply {
+                addDuration = dur(120); removeDuration = dur(100); moveDuration = dur(180); changeDuration = 0
+                supportsChangeAnimations = false
+            }
             spotClose.visibility = View.VISIBLE; searchCancel.visibility = View.GONE
             lp(searchResultsView, LinearLayout.LayoutParams.WRAP_CONTENT, 0f)
             // A deep frosted card, so Home doesn't show through the field and logos.
             spotCard.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xEB2C2C2F.toInt(), 0xF0161618.toInt())).apply {
-                cornerRadius = dp(30).toFloat(); setStroke(maxOf(1, dp(1)), 0x38FFFFFF) }
+                cornerRadius = dp(28).toFloat(); setStroke(maxOf(1, dp(1)), 0x38FFFFFF) }
             spotCard.setPadding(dp(14), dp(14), dp(14), dp(14))
             spotCard.elevation = dp(18).toFloat()
-            searchOverlay.setBackgroundColor(0x80000000.toInt())
             searchCancel.text = "✕"; searchCancel.textSize = 18f
             searchCancel.contentDescription = "Close Search"
             searchField.background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0x33FFFFFF); setStroke(maxOf(1, dp(1) / 2), 0x40FFFFFF) }
@@ -7263,13 +7533,18 @@ class MainActivity : Activity() {
                 disableTransitionType(android.animation.LayoutTransition.APPEARING)
                 disableTransitionType(android.animation.LayoutTransition.DISAPPEARING)
                 enableTransitionType(android.animation.LayoutTransition.CHANGING)
-                setDuration(dur(260)); setInterpolator(android.animation.LayoutTransition.CHANGING, EASE)
+                setDuration(dur(180)); setInterpolator(android.animation.LayoutTransition.CHANGING, EASE)
                 setInterpolator(android.animation.LayoutTransition.CHANGE_APPEARING, EASE)
                 setInterpolator(android.animation.LayoutTransition.CHANGE_DISAPPEARING, EASE)
             }
             searchOverlay.post { fitSpotlight() }
         } else {
             lp(spotTop, 0, 0f); lp(spotBottom, 0, 0f); lp(spotWrap, 0, 1f)
+            orderSearchCard(false)
+            searchField.minHeight = 0
+            searchResultsView.itemAnimator = null
+            spotBadges.visibility = View.GONE
+            spotWrap.alpha = 1f
             (spotCard.layoutParams as FrameLayout.LayoutParams).let {
                 it.height = FrameLayout.LayoutParams.MATCH_PARENT; it.topMargin = 0; it.marginEnd = 0; it.marginStart = 0; spotCard.layoutParams = it }
             spotClose.visibility = View.GONE; searchCancel.visibility = View.VISIBLE
@@ -7289,14 +7564,23 @@ class MainActivity : Activity() {
     }
 
     /** Keeps the results list short enough that the card always fits above the keyboard. */
+    private var lastSpotTop = 0
     private fun fitSpotlight() {
-        if (!spotlightOn) return
+        if (!spotlightOn || root.height == 0) return
+        // Anchor: the card's top sits at a fixed spot (17 % down, below the status bar) whatever the
+        // keyboard or the results do, so the field never jumps. Only the results area changes height.
+        val top = maxOf(dp(8), (root.height * 0.17f).toInt() - searchOverlay.paddingTop)
+        if (top != lastSpotTop) {
+            lastSpotTop = top
+            (spotTop.layoutParams as LinearLayout.LayoutParams).let { it.height = top; it.weight = 0f; spotTop.layoutParams = it }
+        }
         val keys = if (::appleKeys.isInitialized && appleKeys.visibility == View.VISIBLE) appleKeys.height + dp(18) else 0
-        val visible = root.height - searchOverlay.paddingTop - searchOverlay.paddingBottom - keys
-        searchResultsView.maxH = SpotlightRules.resultsMax(visible, dp(250), dp(150))
+        val visible = root.height - searchOverlay.paddingTop - searchOverlay.paddingBottom - keys - top
+        val chrome = dp(150) + (if (spotBadges.visibility == View.VISIBLE) dp(40) else 0) + (if (webRow.visibility == View.VISIBLE) dp(48) else 0)
+        searchResultsView.maxH = SpotlightRules.resultsMax(visible, chrome, dp(120))
     }
 
-    /** The last 4 apps you opened (topped up from Siri Suggestions), as cards that slide sideways. */
+    /** The last apps you opened (topped up from Siri Suggestions): Logo Bar or cards. */
     private fun refreshSpotRecents() {
         val byKey = allApps.associateBy { it.key }
         val smart = if (settings.ios("siri")) siriSuggestions().mapNotNull { byKey[it] } else emptyList()

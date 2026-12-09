@@ -480,9 +480,12 @@ class SettingsActivity : Activity() {
         val iosExtra = section("SEARCH · FOCUS · EXTRAS")
         if (iosExtra.parent != null) {
             listOf("spotlight", "siri", "glow", "focuspages", "standby", "charging", "weatherwall", "lockpage", "haptics", "landscape").forEach { feature(iosExtra, it) }
-            toggle(iosExtra, "Spotlight Pop-Up", "Search opens as a floating glass card in the middle, with your last 4 apps underneath " +
-                "(slide sideways). Home fades and blurs behind it, and the card moves up when the keyboard opens. " +
-                "Off: the classic full-screen Search", s.spotlightSearch) { s.spotlightSearch = it }
+            toggle(iosExtra, "Spotlight Pop-Up", "Search opens as a floating glass card, with your last 3 apps underneath, while Home fades and dims behind it. " +
+                "The field stays in place when you type or the keyboard opens. Off: the classic full-screen Search", s.spotlightSearch) { s.spotlightSearch = it }
+            toggle(iosExtra, "Swipe Follows Finger", "Spotlight opens as you swipe down: Home fades and the card rises with your finger. " +
+                "Let go past halfway (or flick) to open, otherwise it settles back. Swipe up on the card to close", s.searchDrag) { s.searchDrag = it }
+            toggle(iosExtra, "Keyboard Opens Right Away", "Off: the keyboard waits until you tap the field, so you see your recent apps first", s.searchKeyboardNow) { s.searchKeyboardNow = it }
+            toggle(iosExtra, "Notification Badges", "Apps with notifications, as logos with counts, above the field (needs notification access)", s.spotlightBadges) { s.spotlightBadges = it }
             segment(iosExtra, "Spotlight Recent Apps", listOf("bar" to "Logo Bar", "cards" to "Cards"), s.spotlightRecentsStyle) { s.spotlightRecentsStyle = it }
             toggle(iosExtra, "Search Glide-In", "When Search opens, the suggestions glide up one after another", s.searchCascade) { s.searchCascade = it }
             toggle(iosExtra, "Built-in Keyboard", "Search uses an iPhone-style keyboard (🌐 switches to your phone's keyboard)", s.builtInKeyboard) { s.builtInKeyboard = it; rebuild() }

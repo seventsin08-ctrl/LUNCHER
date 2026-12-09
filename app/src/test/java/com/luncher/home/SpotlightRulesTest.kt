@@ -4,10 +4,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class SpotlightRulesTest {
-    @Test fun recentsFirstThenSuggestionsNoRepeatsMaxFour() {
-        assertEquals(listOf("a", "b", "c", "d"), SpotlightRules.recentPicks(listOf("a", "b"), listOf("b", "c", "d", "e")))
+    @Test fun recentsFirstThenSuggestionsNoRepeatsMaxThree() {
+        assertEquals(listOf("a", "b", "c"), SpotlightRules.recentPicks(listOf("a", "b"), listOf("b", "c", "d", "e")))
         assertEquals(listOf("x"), SpotlightRules.recentPicks(emptyList(), listOf("x")))
-        assertEquals(listOf("a", "b", "c", "d"), SpotlightRules.recentPicks(listOf("a", "b", "c", "d", "e"), emptyList()))
+        assertEquals(listOf("a", "b", "c"), SpotlightRules.recentPicks(listOf("a", "b", "c", "d", "e"), emptyList()))
     }
 
     @Test fun resultsShrinkWithKeyboardButNeverBelowMinimum() {

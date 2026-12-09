@@ -21,10 +21,24 @@ class AppListAdapter(
 
     private var items: List<AppInfo> = emptyList()
 
+    // Rows keep their identity by app, so results that stay put while you type are kept in place
+    // (focus and position stable) and only new rows fade in.
+    init { setHasStableIds(true) }
+    override fun getItemId(position: Int): Long = items[position].key.hashCode().toLong()
+
     fun submit(list: List<AppInfo>) {
+        val old = items
         items = list
-        @Suppress("NotifyDataSetChanged")
-        notifyDataSetChanged()
+        if (old.isEmpty() || list.isEmpty()) {
+            @Suppress("NotifyDataSetChanged")
+            notifyDataSetChanged(); return
+        }
+        androidx.recyclerview.widget.DiffUtil.calculateDiff(object : androidx.recyclerview.widget.DiffUtil.Callback() {
+            override fun getOldListSize() = old.size
+            override fun getNewListSize() = list.size
+            override fun areItemsTheSame(o: Int, n: Int) = old[o].key == list[n].key
+            override fun areContentsTheSame(o: Int, n: Int) = old[o].label == list[n].label && old[o].icon === list[n].icon
+        }, false).dispatchUpdatesTo(this)
     }
 
     class Holder(view: View, val icon: ImageView, val label: TextView) : RecyclerView.ViewHolder(view)

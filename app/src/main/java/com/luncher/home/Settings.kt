@@ -554,6 +554,18 @@ class Settings(ctx: Context) {
     var spotlightRecentsStyle: String
         get() = p.getString("s_spot_recents", "bar") ?: "bar"
         set(v) = put("s_spot_recents", v)
+    /** Spotlight: the swipe itself drives Search open/closed (follows the finger). */
+    var searchDrag: Boolean
+        get() = p.getBoolean("s_search_drag", true)
+        set(v) = put("s_search_drag", v)
+    /** Spotlight: open the keyboard as soon as Search opens (off: only when the field is tapped). */
+    var searchKeyboardNow: Boolean
+        get() = p.getBoolean("s_search_kb_now", false)
+        set(v) = put("s_search_kb_now", v)
+    /** Spotlight: apps with notifications (logo + count) above the field. */
+    var spotlightBadges: Boolean
+        get() = p.getBoolean("s_spot_badges", true)
+        set(v) = put("s_spot_badges", v)
     /** Search: results glide in one after another when Search opens. */
     var searchCascade: Boolean
         get() = p.getBoolean("s_search_cascade", true)

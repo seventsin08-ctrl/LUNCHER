@@ -21,7 +21,7 @@ import androidx.recyclerview.widget.RecyclerView
  */
 object SpotlightRules {
     /** How many recent apps the strip shows. */
-    const val RECENTS = 4
+    const val RECENTS = 3
 
     /** Recently used apps first, topped up from the suggestions, no repeats, at most [n]. */
     fun <T> recentPicks(recent: List<T>, suggestions: List<T>, n: Int = RECENTS): List<T> =
@@ -302,5 +302,48 @@ class SpotlightLogoBar(ctx: Context) : LinearLayout(ctx) {
             col.alpha = 0f; col.translationY = 6 * d
             col.animate().alpha(a).translationY(0f).setStartDelay(delay(160L + 45L * k)).setDuration(delay(320)).setInterpolator(Motion.ease()).start()
         }
+    }
+}
+
+/**
+ * One progress value (0 = Home, 1 = Search open) drives Home, the dim layer and the Spotlight card,
+ * so the swipe, the settle, closing and an interrupted settle are all the same animation from the
+ * current pose (Search motion storyboard).
+ */
+object SearchReveal {
+    /** Finger travel (dp) that maps to the whole reveal. */
+    const val TRAVEL_DP = 160f
+    const val OPEN_AT = 0.45f
+    const val FLING_DP_S = 900f
+    const val FLING_MIN_DP = 24f
+
+    fun remap(p: Float, a: Float, b: Float): Float = ((p - a) / (b - a)).coerceIn(0f, 1f)
+    fun easeOut(t: Float): Float { val q = 1f - t.coerceIn(0f, 1f); return 1f - q * q * q }
+
+    /** Progress after [dyDp] of travel (down opens, up closes) from [startP]. */
+    fun progress(startP: Float, dyDp: Float): Float = (startP + dyDp / TRAVEL_DP).coerceIn(0f, 1f)
+
+    // Home: icons and dock fade to 12 %, scale eases 1.00 → 0.97. Dim layer 0 → 58 %.
+    fun homeAlpha(p: Float): Float = 1f - 0.88f * p.coerceIn(0f, 1f)
+    fun homeScale(p: Float): Float = 1f - 0.03f * easeOut(p)
+    fun dim(p: Float): Float = 0.58f * p.coerceIn(0f, 1f)
+    // Card: lifts in from 56 dp, fades in over 0.12–0.72. Badge row and app tiles: 0.40–0.95, ≤ 12 dp lift.
+    fun panelAlpha(p: Float): Float = remap(p, 0.12f, 0.72f)
+    fun panelLiftDp(p: Float): Float = 56f * (1f - easeOut(p))
+    fun rowAlpha(p: Float): Float = remap(p, 0.40f, 0.95f)
+    fun rowLiftDp(p: Float): Float = 12f * (1f - easeOut(rowAlpha(p)))
+
+    /** Where a released swipe settles: a fling wins, otherwise the 0.45 threshold. */
+    fun settleTarget(p: Float, velocityDpS: Float, travelDp: Float): Float = when {
+        velocityDpS >= FLING_DP_S && travelDp >= FLING_MIN_DP -> 1f
+        velocityDpS <= -FLING_DP_S && travelDp <= -FLING_MIN_DP -> 0f
+        p >= OPEN_AT -> 1f
+        else -> 0f
+    }
+
+    /** Settling time scaled by the distance left: 140–240 ms opening, 180–220 ms closing. */
+    fun settleMs(from: Float, to: Float): Long {
+        val d = kotlin.math.abs(to - from).coerceIn(0f, 1f)
+        return if (to >= from) (140f + 100f * d).toLong() else (180f + 40f * d).toLong()
     }
 }

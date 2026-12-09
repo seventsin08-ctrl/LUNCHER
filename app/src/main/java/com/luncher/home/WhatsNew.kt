@@ -21,6 +21,13 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        274 to listOf(
+            "Search follows your finger: swipe down and Home fades and dims while the card rises with you. Let go past halfway (or flick) and it settles open, otherwise it settles back. Swipe up on the card to close. Every open, close and reversal is the same smooth motion from wherever it is",
+            "The field now stays put: typing, clearing, results arriving and the keyboard opening no longer move it. Only the results area grows or shrinks, and new rows fade in while existing ones keep their place",
+            "The keyboard waits until you tap the field, so you see your recent apps first. Back closes the keyboard first, then Search",
+            "Apps with notifications now appear above the field as logos with counts (needs notification access). The recent apps are now 3, and app and web results sit right under the field",
+            "New switches in Settings › iPhone Features › Search · Focus · Extras: Swipe Follows Finger, Keyboard Opens Right Away, Notification Badges"
+        ),
         273 to listOf(
             "Spotlight Search: Home's apps, widgets and dock now fade almost away and blur behind the card (even with the Blur setting off), under a darker backdrop. The card is a deeper frosted glass, so Home no longer shows through it",
             "A round ✕ now floats just off the card's top-right corner and pops in with a little bounce. Tap it, tap outside the card, or press Back to close",
