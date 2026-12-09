@@ -21,6 +21,10 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        278 to listOf(
+            "Support BLACKGATE now shows John's real Maya / InstaPay QR — tap it to view full screen",
+            "BLACKGATE website and Facebook page links added to the Support screens",
+        ),
         277 to listOf(
             "BLACKGATE LUNCHER: the launcher has a new name and John's BLACKGATE shield as its app icon (rounded, circle and themed icons)",
             "First run on a fresh install: a 1.6 s shield intro (Skip any time), then an optional Support screen — “I will donate! 😁” or “Maybe next time 😞”, each with its own animation; both lead Home",

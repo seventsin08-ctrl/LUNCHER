@@ -25,8 +25,8 @@ object Brand {
      * Official links: shown only once John confirms them (an empty value hides the link). Kept here so
      * they can be filled in without touching the screens.
      */
-    const val WEBSITE_URL = ""
-    const val FACEBOOK_URL = ""
+    const val WEBSITE_URL = "https://blackgate-p6k1.onrender.com/"
+    const val FACEBOOK_URL = "https://www.facebook.com/share/1CgtTmzmJ4/"
 
     /** Only real https links are offered. */
     fun verifiedLink(url: String): String? = url.trim().takeIf { it.startsWith("https://") && it.length > "https://".length + 3 }

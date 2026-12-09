@@ -253,12 +253,16 @@ class WelcomeActivity : Activity() {
         c.addView(body("Thank you for choosing to support BLACKGATE LUNCHER. Any payment happens in your payment app — this tap only records your choice.").apply { gravity = Gravity.CENTER }, lp(top = 10))
         val qrId = resources.getIdentifier("blackgate_qr", "drawable", packageName)
         if (qrId != 0) {
-            // John's original Maya/InstaPay QR: square, sharp, white margin, no decoration.
+            // John's original Maya / InstaPay card, unaltered (recipient name stays visible). Tap = full screen.
             c.addView(ImageView(this).apply {
                 setImageResource(qrId); adjustViewBounds = true; scaleType = ImageView.ScaleType.FIT_CENTER
-                setBackgroundColor(Color.WHITE); setPadding(dp(10), dp(10), dp(10), dp(10))
-                contentDescription = "Maya / InstaPay payment QR code"
-            }, LinearLayout.LayoutParams(dp(220), dp(220)).apply { topMargin = dp(16) })
+                contentDescription = "Maya / InstaPay payment QR code. Double-tap to view full screen."
+                setOnClickListener { showQrFull(qrId) }
+            }, LinearLayout.LayoutParams(minOf(dp(300), resources.displayMetrics.widthPixels - dp(72)), ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) })
+            c.addView(TextView(this).apply {
+                text = "Scan with Maya, GCash or any InstaPay bank app. Tap the code to enlarge it for a screenshot."
+                setTextColor(0x99FFFFFF.toInt()); textSize = 12f; gravity = Gravity.CENTER
+            }, lp(top = 8, match = true))
         } else {
             c.addView(TextView(this).apply {
                 text = "John's payment QR isn't in this build yet. You can come back to it any time from Settings › About › Support BLACKGATE."
@@ -274,6 +278,19 @@ class WelcomeActivity : Activity() {
             c.animate().alpha(1f).translationY(0f).setDuration(ms(280)).setInterpolator(ease).start()
             bloom.play(ms(300))
         }
+    }
+
+    /** The QR alone on black, as large as the screen allows; any tap or Back closes it. */
+    private fun showQrFull(resId: Int) {
+        val d = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val iv = ImageView(this).apply {
+            setImageResource(resId); scaleType = ImageView.ScaleType.FIT_CENTER; setBackgroundColor(Color.BLACK)
+            contentDescription = "Maya / InstaPay payment QR code, full screen. Tap to close."
+            setOnClickListener { d.dismiss() }
+        }
+        d.setContentView(iv)
+        d.window?.attributes = d.window?.attributes?.apply { screenBrightness = 1f }
+        d.show()
     }
 
     private fun lp(top: Int = 0, match: Boolean = false) = LinearLayout.LayoutParams(

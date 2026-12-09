@@ -41,6 +41,10 @@ class BlackgateTest {
         assertNull(Brand.verifiedLink("http://example.com"))
         assertNull(Brand.verifiedLink("https://"))
         assertEquals("https://example.com", Brand.verifiedLink(" https://example.com "))
+        // John's real links are configured and pass the https-only check; no tracking params.
+        assertEquals("https://blackgate-p6k1.onrender.com/", Brand.verifiedLink(Brand.WEBSITE_URL))
+        assertEquals("https://www.facebook.com/share/1CgtTmzmJ4/", Brand.verifiedLink(Brand.FACEBOOK_URL))
+        assertFalse(Brand.WEBSITE_URL.contains("fbclid"))
     }
 
     @Test fun badgesHideOnceSeen() {
