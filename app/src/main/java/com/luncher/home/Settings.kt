@@ -340,6 +340,13 @@ class Settings(ctx: Context) {
     var toolsScale: Int
         get() = p.getInt("s_tools_scale", 100)
         set(v) = put("s_tools_scale", v)
+    /** Dynamic Island accent (Timer, Stopwatch, timer panels, side bubble): off = the standard orange. */
+    var islandAccentCustom: Boolean
+        get() = p.getBoolean("s_island_accent_on", false)
+        set(v) = put("s_island_accent_on", v)
+    var islandAccentColor: Int
+        get() = p.getInt("s_island_accent", IslandAccent.DEFAULT)
+        set(v) = put("s_island_accent", v)
     /** "black", "glass", "theme", "white", "custom". */
     var toolsColor: String
         get() = p.getString("s_tools_color", "black") ?: "black"

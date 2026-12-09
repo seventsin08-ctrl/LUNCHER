@@ -791,6 +791,12 @@ class SettingsActivity : Activity() {
             s.islandPlacement) { s.islandPlacement = it; pv?.placement = it; previewChanged() }
         toggle(isl, "Edge Light", "A thin light runs around the island in the activity's colour when something starts " +
             "(cyan navigation, green charging, red recording…)", s.islandEdge) { s.islandEdge = it }
+        toggle(isl, "Custom Island Color", "Pick the colour the island uses for Timer, Stopwatch, its panels and the side bubble " +
+            "(off: the standard orange). Very dark picks are brightened so they stay readable on the black island", s.islandAccentCustom) {
+            s.islandAccentCustom = it; rebuild()
+        }
+        if (s.islandAccentCustom) swatches(isl, "Island Color", s.islandAccentColor, wheelTitle = "Island Color",
+            wheelReset = IslandAccent.DEFAULT, island = true) { s.islandAccentColor = it; rebuild() }
         toggle(isl, "Keep Charging Shown", "Show charging in the island the whole time you're plugged in, instead of a short pop-up",
             s.islandChargingStay) { s.islandChargingStay = it }
         button(isl, "Activity Priorities…", 0xFF0A84FF.toInt()) { editIslandPriorities() }
@@ -2008,7 +2014,8 @@ class SettingsActivity : Activity() {
         return { v -> bar.progress = (v - min).coerceIn(0, max - min) }
     }
 
-    private fun swatches(card: LinearLayout, label: String, selected: Int, onChange: (Int) -> Unit) {
+    private fun swatches(card: LinearLayout, label: String, selected: Int, wheelTitle: String = label,
+                         wheelReset: Int = Settings.TINTS.first(), island: Boolean = false, onChange: (Int) -> Unit) {
         val col = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(11), dp(16), dp(14))
@@ -2020,7 +2027,9 @@ class SettingsActivity : Activity() {
         }
         var current = selected
         val dots = ArrayList<View>()
+        var afterPaint: () -> Unit = {}
         fun paint() {
+            afterPaint()
             Settings.TINTS.forEachIndexed { i, c ->
                 dots[i].background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
@@ -2045,6 +2054,27 @@ class SettingsActivity : Activity() {
             dots += v
             row.addView(slot, LinearLayout.LayoutParams(0, dp(32), 1f))
         }
+        // Colour wheel: any colour, not only the presets. The ring shows the current custom pick.
+        val wheelSlot = FrameLayout(this)
+        val wheelDot = View(this).apply {
+            contentDescription = "$wheelTitle: colour wheel"
+            setOnClickListener {
+                ColorWheelView.show(this@SettingsActivity, wheelTitle, current, wheelReset, if (island) "Timer" else label, island) { c ->
+                    current = c; paint(); onChange(c)
+                }
+            }
+        }
+        wheelSlot.addView(wheelDot, FrameLayout.LayoutParams(dp(30), dp(30), Gravity.CENTER))
+        row.addView(wheelSlot, LinearLayout.LayoutParams(0, dp(32), 1f))
+        fun paintWheel() {
+            val hues = IntArray(7) { android.graphics.Color.HSVToColor(floatArrayOf(it * 60f, 0.85f, 1f)) }
+            wheelDot.background = android.graphics.drawable.LayerDrawable(arrayOf(
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; gradientType = GradientDrawable.SWEEP_GRADIENT; colors = hues },
+                GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(if (current in Settings.TINTS) 0 else current)
+                    setStroke(if (current in Settings.TINTS) 0 else dp(3), 0xFFFFFFFF.toInt()) })).apply {
+                if (current !in Settings.TINTS) setLayerInset(1, dp(5), dp(5), dp(5), dp(5)) }
+        }
+        afterPaint = { paintWheel() }
         paint()
         col.addView(row, LinearLayout.LayoutParams(MATCH_PARENT, dp(32)).apply { topMargin = dp(10) })
         addRow(card, col)

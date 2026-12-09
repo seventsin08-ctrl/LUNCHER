@@ -21,6 +21,12 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        276 to listOf(
+            "Dynamic Island colour: Settings › Dynamic Island › Custom Island Color — presets or a full colour wheel with brightness and a live pill preview",
+            "Timer, Stopwatch, the timer panels, the side bubble, Clock live activities and the Summary pop-up all use your colour (standard orange when off)",
+            "Very dark picks are brightened just enough to read on the black island; the microphone privacy dot stays orange",
+            "Every Custom Color row in Settings (Accent, Theme, Side Island, Island Tools) now has a colour-wheel button too",
+        ),
         275 to listOf(
             "Search: optional Swipe Up Opens Search — the card follows your thumb upward; drag its top down to close",
             "Closing drags only start on the card's top (badges + field) or outside it — the results always scroll",

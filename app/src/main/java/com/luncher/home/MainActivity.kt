@@ -910,12 +910,12 @@ class MainActivity : Activity() {
         if (!::island.isInitialized) return
         if (!StopwatchState.active) { island.remove("stopwatch"); return }
         val lap = StopwatchState.laps.size
-        island.put(IslandActivity("stopwatch", null, R.drawable.ic_qa_timer, 0xFFFF9F0A.toInt(), "Stopwatch",
+        island.put(IslandActivity("stopwatch", null, R.drawable.ic_qa_timer, IslandAccent.color, "Stopwatch",
             if (lap > 0) "Lap ${lap + 1} · last ${StopwatchState.format(StopwatchState.laps[0])}" else if (StopwatchState.running) "Running" else "Paused",
-            StopwatchState.format(StopwatchState.elapsed()), false, 0xFFFF9F0A.toInt(),
+            StopwatchState.format(StopwatchState.elapsed()), false, IslandAccent.color,
             if (StopwatchState.running) listOf("Lap" to { StopwatchState.lap(this) }, "Pause" to { StopwatchState.pause(this) }, "Reset" to { StopwatchState.reset(this) })
             else listOf("Resume" to { StopwatchState.start(this) }, "Reset" to { StopwatchState.reset(this) }),
-            accessory = { ProgressRingView(it, 0xFFFF9F0A.toInt(), { (StopwatchState.elapsed() % 60_000L) / 60_000f }) }))
+            accessory = { ProgressRingView(it, IslandAccent.color, { (StopwatchState.elapsed() % 60_000L) / 60_000f }) }))
     }
 
     // ---------------------------------------------------------------- system states shown in the island
@@ -1122,11 +1122,11 @@ class MainActivity : Activity() {
                 custom = { InfoViews.monthCard(it, n) })
         }
         "calories" -> if (InfoData.stepsToday < 0) null else IslandActivity("info", infoIcon("cal2", "🔥", 0xFFFF9500.toInt()), 0, 0, "kcal",
-            "Burned today", String.format(java.util.Locale.getDefault(), "%.1f", InfoData.calories()), false, 0xFFFF9F0A.toInt(),
+            "Burned today", String.format(java.util.Locale.getDefault(), "%.1f", InfoData.calories()), false, IslandAccent.color,
             custom = { InfoViews.stepsIsland(it) })
         // A timer always within reach: tap the island, pick minutes, it starts (the live countdown takes over).
         "timer" -> if (TimerState.running || TimerState.paused) null else IslandActivity("info", null, R.drawable.ic_qa_timer,
-            0xFFFF9F0A.toInt(), "Timer", "Tap to start a timer", "Start", false, 0xFFFF9F0A.toInt(),
+            IslandAccent.color, "Timer", "Tap to start a timer", "Start", false, IslandAccent.color,
             custom = { timerIslandPanel(it) })
         else -> null
     }
@@ -1134,7 +1134,7 @@ class MainActivity : Activity() {
     // ---------------------------------------------------------------- Side bubble functions
     /** What the round bubble beside the island can be. Swipe it to change, tap to use. */
     private fun sideModes(): List<SideMode> {
-        val orange = 0xFFFF9F0A.toInt(); val green = 0xFF30D158.toInt(); val red = 0xFFFF453A.toInt(); val blue = 0xFF0A84FF.toInt()
+        val orange = IslandAccent.color; val green = 0xFF30D158.toInt(); val red = 0xFFFF453A.toInt(); val blue = 0xFF0A84FF.toInt()
         fun icon(ctx: Context, res: Int, tint: Int, size: Int) = ImageView(ctx).apply {
             setImageResource(res); setColorFilter(tint); scaleType = ImageView.ScaleType.FIT_CENTER
             val pad = (size * 0.24f).toInt(); setPadding(pad, pad, pad, pad)
@@ -1283,7 +1283,7 @@ class MainActivity : Activity() {
     private fun timerIslandPanel(ctx: android.app.Activity): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.VERTICAL
         val prefs = getSharedPreferences("luncher", MODE_PRIVATE)
-        val orange = 0xFFFF9F0A.toInt()
+        val orange = IslandAccent.color
         var mins = prefs.getInt("timer_last_min", 15).coerceIn(1, 180)
         val time = TextView(ctx).apply {
             text = "%d:00".format(mins).let { if (mins < 10) "0$it" else it }
@@ -1300,7 +1300,7 @@ class MainActivity : Activity() {
         row.addView(TextView(ctx).apply {
             text = "Start Timer"; setTextColor(orange); textSize = 17f; gravity = Gravity.CENTER
             typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
-            background = Glass.pill(0x3DFF9F0A, dp(28).toFloat()); isClickable = true
+            background = Glass.pill(IslandAccent.withAlpha(orange, 0x3D), dp(28).toFloat()); isClickable = true
             setPadding(dp(22), 0, dp(22), 0)
             setOnClickListener {
                 haptic(it, HapticFeedbackConstants.CONFIRM)
@@ -1320,7 +1320,7 @@ class MainActivity : Activity() {
     private fun timerRunningPanel(ctx: android.app.Activity): View = LinearLayout(ctx).apply {
         orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
         setPadding(dp(4), dp(10), dp(4), dp(10))
-        val orange = 0xFFFF9F0A.toInt()
+        val orange = IslandAccent.color
         fun roundBtn(kind: String, bg: Int, fg: Int, onTap: (View) -> Unit) = FrameLayout(ctx).apply {
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(bg) }
             isClickable = true
@@ -2547,6 +2547,12 @@ class MainActivity : Activity() {
 
     private fun applyIslandLook() {
         if (!::island.isInitialized) return
+        // Island accent (Settings › Dynamic Island › Custom Island Color): redraw the Timer etc. when it changes.
+        val accent = if (settings.islandAccentCustom) IslandAccent.readable(settings.islandAccentColor) else IslandAccent.DEFAULT
+        if (accent != IslandAccent.color) {
+            IslandAccent.color = accent
+            mainHandler.post { runCatching { updateInfoIsland(false); refreshIslandTimer() } }
+        }
         island.sizeScale = settings.islandScale / 100f
         island.style = settings.islandStyle
         island.liquidOn = settings.islandLiquid
@@ -7945,7 +7951,7 @@ class MainActivity : Activity() {
         val duration = meta.getLong(MediaMetadata.METADATA_KEY_DURATION)
         val media = buildMedia(c, appIcon, duration, pkg)
         island.put(IslandActivity(
-            "music", art, R.drawable.ic_music, Color.WHITE, title, artist, null, playing, IslandColors.fromArt(art, 0xFFFF9F0A.toInt()),
+            "music", art, R.drawable.ic_music, Color.WHITE, title, artist, null, playing, IslandColors.fromArt(art, IslandAccent.color),
             media = media, open = { openMusicApp() }
         ))
     }
@@ -7971,7 +7977,7 @@ class MainActivity : Activity() {
             val accent = when (o.type) {
                 "navigation" -> 0xFF64D2FF.toInt()
                 "call" -> 0xFF30D158.toInt()
-                "clock" -> 0xFFFF9F0A.toInt()
+                "clock" -> IslandAccent.color
                 "recording" -> 0xFFFF453A.toInt()
                 "workout" -> 0xFFA7F432.toInt()
                 "assistant" -> 0xFFBF5AF2.toInt()
@@ -8479,13 +8485,13 @@ class MainActivity : Activity() {
             timerWasRunning = true
             val paused = TimerState.paused
             val left = if (paused) TimerState.pausedLeft else TimerState.remaining
-            val ring: (Context) -> View = { ctx -> ProgressRingView(ctx, 0xFFFF9F0A.toInt(), {
+            val ring: (Context) -> View = { ctx -> ProgressRingView(ctx, IslandAccent.color, {
                 val total = TimerState.total
                 if (total <= 0) 0f else (if (TimerState.paused) TimerState.pausedLeft else TimerState.remaining).toFloat() / total
             }) }
-            island.put(IslandActivity("timer", null, R.drawable.ic_qa_timer, 0xFFFF9F0A.toInt(), if (paused) "Paused" else "Timer",
+            island.put(IslandActivity("timer", null, R.drawable.ic_qa_timer, IslandAccent.color, if (paused) "Paused" else "Timer",
                 if (paused) "Paused · ${TimerState.format(left)} left" else "Ends in ${TimerState.format(left)}", TimerState.format(left),
-                false, 0xFFFF9F0A.toInt(),
+                false, IslandAccent.color,
                 if (paused) listOf("Resume" to { TimerState.resume(this) }, "Restart" to { TimerState.restart(this) }, "Cancel" to { TimerState.cancel(this) })
                 else listOf("Pause" to { TimerState.pause(this) }, "+1 min" to {
                     TimerState.start(this, ((TimerState.remaining / 60000L).toInt() + 1).coerceAtLeast(1)) }, "Cancel" to { TimerState.cancel(this) }),
@@ -8499,8 +8505,8 @@ class MainActivity : Activity() {
             if (timerWasRunning) {
                 timerWasRunning = false
                 haptic(root, HapticFeedbackConstants.CONFIRM)
-                island.flash(IslandActivity("timerdone", null, R.drawable.ic_bolt, 0xFFFF9F0A.toInt(),
-                    "Timer done", "", "00:00", false, 0xFFFF9F0A.toInt()), 4000)
+                island.flash(IslandActivity("timerdone", null, R.drawable.ic_bolt, IslandAccent.color,
+                    "Timer done", "", "00:00", false, IslandAccent.color), 4000)
             }
         }
     }
@@ -8678,7 +8684,7 @@ class MainActivity : Activity() {
             section("Timer")
             row("⏱", "Start Timer", "Tap or press Enter to adjust the time") { showTimerPopup() }
             searchExtras.getChildAt(searchExtras.childCount - 1)?.let { r ->
-                ((r as? LinearLayout)?.getChildAt(0))?.background = Glass.circle(0xFFFF9F0A.toInt())
+                ((r as? LinearLayout)?.getChildAt(0))?.background = Glass.circle(IslandAccent.color)
             }
         }
         val shortcuts = SpotlightExtras.shortcuts(query, { m -> TimerState.start(this, m) }, { openControlCenter() },
@@ -9102,8 +9108,8 @@ class MainActivity : Activity() {
         val n = prefs.getString("summary_q", "").orEmpty().split('\n').count { it.isNotBlank() }
         if (n == 0) return
         prefs.edit().putBoolean("summary_ready", true).apply()
-        if (::island.isInitialized) island.flash(IslandActivity("summary", null, R.drawable.ic_cc_bell, 0xFFFF9F0A.toInt(),
-            "Your Summary", "$n notification${if (n == 1) "" else "s"} · pull down from the top", null, false, 0xFFFF9F0A.toInt()), 5000)
+        if (::island.isInitialized) island.flash(IslandActivity("summary", null, R.drawable.ic_cc_bell, IslandAccent.color,
+            "Your Summary", "$n notification${if (n == 1) "" else "s"} · pull down from the top", null, false, IslandAccent.color), 5000)
     }
 
     // ---- StandBy (feature 31): phone on its side while charging.
