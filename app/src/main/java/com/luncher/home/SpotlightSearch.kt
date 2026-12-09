@@ -204,6 +204,8 @@ class SpotlightLogoBar(ctx: Context) : LinearLayout(ctx) {
             slot.setOnClickListener { onOpen(a, iv) }
         }
         sel = 0
+        Motion.cancel(segment); Motion.cancel(halo); Motion.cancel(track)
+        segment.scaleX = 1f; halo.scaleX = 1f; halo.scaleY = 1f; track.scaleX = 1f; track.scaleY = 1f; track.alpha = 1f
         layoutSlots()
         select(0, animate = false)
     }
@@ -212,10 +214,18 @@ class SpotlightLogoBar(ctx: Context) : LinearLayout(ctx) {
         val n = apps.size
         if (n == 0 || track.width == 0) return
         slotW = (track.width - track.paddingLeft - track.paddingRight).toFloat() / n
-        (segment.layoutParams as FrameLayout.LayoutParams).let { it.width = slotW.toInt(); segment.layoutParams = it }
-        Motion.cancel(segment); Motion.cancel(halo)
+        val lp = segment.layoutParams as FrameLayout.LayoutParams
+        // Resize after the current layout pass (resizing during it was ignored, leaving a sliver).
+        if (lp.width != slotW.toInt()) segment.post { lp.width = slotW.toInt(); segment.layoutParams = lp }
+        // Only the sliding springs stop here; the entrance's grow-in springs must keep running
+        // (stopping them froze the highlight at a sliver and the halo at nothing).
+        stopSlide(segment); stopSlide(halo)
         segment.translationX = sel * slotW
         halo.translationX = sel * slotW + (slotW - haloD) / 2f
+    }
+
+    private fun stopSlide(v: View) {
+        (v.getTag(R.id.spring_translation_x) as? androidx.dynamicanimation.animation.SpringAnimation)?.cancel()
     }
 
     private fun select(i: Int, animate: Boolean = true) {
@@ -274,6 +284,8 @@ class SpotlightLogoBar(ctx: Context) : LinearLayout(ctx) {
     /** Entrance: the track settles, the highlight grows in, logos pop one after another, names follow. */
     fun cascade(delay: (Long) -> Long) {
         if (apps.isEmpty()) return
+        // Not measured yet (it was hidden): play once it has its size.
+        if (track.width == 0) { post { if (track.width > 0) { layoutSlots(); cascade(delay) } }; return }
         Motion.scaleTo(track, 1f, Motion.FLUID, start = 0.94f)
         Motion.alphaTo(track, 1f, Motion.FLUID, start = 0f)
         segment.pivotX = 0f

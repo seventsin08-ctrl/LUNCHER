@@ -2913,6 +2913,21 @@ class MainActivity : Activity() {
             setOnClickListener { if (spotlightOn) closeSearch() }
         }
         spotCard = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; isClickable = true }
+        spotWrap = FrameLayout(this).apply { clipChildren = false; clipToPadding = false }
+        spotWrap.addView(spotCard, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
+        spotClose = TextView(this).apply {
+            text = "✕"; setTextColor(Color.WHITE); textSize = 15f; gravity = Gravity.CENTER
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL; setColor(0xF2323235.toInt()); setStroke(maxOf(1, dp(1)), 0x4DFFFFFF)
+            }
+            elevation = dp(24).toFloat()
+            contentDescription = "Close Search"
+            visibility = View.GONE
+            setOnClickListener { closeSearch() }
+            setOnTouchListener(pressEffect(this, 0.86f))
+        }
+        spotWrap.addView(spotClose, FrameLayout.LayoutParams(dp(34), dp(34), Gravity.TOP or Gravity.END))
         spotTop = View(this); spotBottom = View(this)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2998,7 +3013,7 @@ class MainActivity : Activity() {
         spotBar = SpotlightLogoBar(this).apply { visibility = View.GONE }
         spotCard.addView(spotBar, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(16); bottomMargin = dp(2) })
         searchOverlay.addView(spotTop, LinearLayout.LayoutParams(MATCH_PARENT, 0, 0f))
-        searchOverlay.addView(spotCard, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
+        searchOverlay.addView(spotWrap, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         searchOverlay.addView(spotBottom, LinearLayout.LayoutParams(MATCH_PARENT, 0, 0f))
         // The launcher's own iPhone-style keyboard (Settings › Search › Built-in Keyboard).
         appleKeys = AppleKeyboard(this).apply {
@@ -3069,9 +3084,9 @@ class MainActivity : Activity() {
 
     // ================================================================ motion helpers
 
-    private fun animateBlur(to: Float, duration: Long) {
+    private fun animateBlur(to: Float, duration: Long, force: Boolean = false) {
         if (Build.VERSION.SDK_INT < 31) return
-        val target = if (settings.blur) to else 0f
+        val target = if (settings.blur || force) to else 0f
         blurAnimator?.cancel()
         if (duration <= 1L) {
             currentBlur = target
@@ -7053,6 +7068,9 @@ class MainActivity : Activity() {
     // Spotlight pop-up (Settings › Search · Focus · Extras › Spotlight Pop-Up): the field, results and
     // recent apps sit in one floating glass card, centred in the space above the keyboard.
     private lateinit var spotCard: LinearLayout
+    // Holds the card plus the round ✕ that floats just off its top-right corner.
+    private lateinit var spotWrap: FrameLayout
+    private lateinit var spotClose: TextView
     private lateinit var spotTop: View
     private lateinit var spotBottom: View
     private lateinit var spotRecents: SpotlightRecents
@@ -7094,11 +7112,15 @@ class MainActivity : Activity() {
             // Pops up in the middle: the card grows in from slightly smaller while Home blurs behind it.
             searchOverlay.alpha = 0f; searchOverlay.translationY = 0f
             searchOverlay.animate().alpha(1f).setDuration(dur(240)).setInterpolator(EASE).start()
-            spotCard.pivotX = (root.width / 2f); spotCard.pivotY = 0f
-            spotCard.scaleX = 0.9f; spotCard.scaleY = 0.9f; spotCard.translationY = dp(18).toFloat()
-            Motion.scaleTo(spotCard, 1f, Motion.FLUID)
-            spotCard.animate().translationY(0f).setDuration(dur(420)).setInterpolator(EASE).start()
-            contentAnimate().scaleX(0.92f).scaleY(0.92f).alpha(0.75f).setDuration(dur(340)).setInterpolator(EASE).start()
+            spotWrap.pivotX = (root.width / 2f); spotWrap.pivotY = 0f
+            spotWrap.scaleX = 0.9f; spotWrap.scaleY = 0.9f; spotWrap.translationY = dp(18).toFloat()
+            Motion.scaleTo(spotWrap, 1f, Motion.FLUID)
+            spotWrap.animate().translationY(0f).setDuration(dur(420)).setInterpolator(EASE).start()
+            // The ✕ pops in just after the card, with a small bounce.
+            spotClose.scaleX = 0f; spotClose.scaleY = 0f; spotClose.alpha = 0f
+            spotClose.postDelayed({ Motion.scaleTo(spotClose, 1f, Motion.BOUNCY); Motion.alphaTo(spotClose, 1f, Motion.FLUID) }, dur(140))
+            // Home's apps and dock fade almost away (and blur) behind the card.
+            contentAnimate().scaleX(0.92f).scaleY(0.92f).alpha(0.12f).setDuration(dur(340)).setInterpolator(EASE).start()
         } else if (anim > 0f) {
             searchOverlay.alpha = 0f
             searchOverlay.translationY = -dp(30).toFloat()
@@ -7108,7 +7130,8 @@ class MainActivity : Activity() {
             searchOverlay.alpha = 1f
             searchOverlay.translationY = 0f
         }
-        animateBlur(dp(26).toFloat(), dur(320))
+        animateBlur(dp(26).toFloat(), dur(320), force = spotlightOn)
+        if (spotlightOn && anim == 0f) { content.alpha = 0.12f; spotClose.scaleX = 1f; spotClose.scaleY = 1f; spotClose.alpha = 1f }
         val own = settings.builtInKeyboard
         searchField.showSoftInputOnFocus = !own
         searchField.requestFocus()
@@ -7157,10 +7180,11 @@ class MainActivity : Activity() {
         }
         contentAnimate().scaleX(1f).scaleY(1f).alpha(1f).setDuration(dur(300)).setInterpolator(EASE).start()
         if (spotlightOn) {
-            Motion.cancel(spotCard)
-            spotCard.animate().scaleX(0.94f).scaleY(0.94f).translationY(dp(10).toFloat()).setDuration(dur(220)).setInterpolator(EASE).start()
+            Motion.cancel(spotWrap); Motion.cancel(spotClose)
+            spotClose.animate().scaleX(0.4f).scaleY(0.4f).alpha(0f).setDuration(dur(150)).setInterpolator(EASE).start()
+            spotWrap.animate().scaleX(0.94f).scaleY(0.94f).translationY(dp(10).toFloat()).setDuration(dur(220)).setInterpolator(EASE).start()
             searchOverlay.animate().alpha(0f).setDuration(dur(220)).setInterpolator(EASE)
-                .withEndAction { searchOverlay.visibility = View.GONE; spotCard.scaleX = 1f; spotCard.scaleY = 1f; spotCard.translationY = 0f }.start()
+                .withEndAction { searchOverlay.visibility = View.GONE; spotWrap.scaleX = 1f; spotWrap.scaleY = 1f; spotWrap.translationY = 0f }.start()
             return
         }
         searchOverlay.animate().alpha(0f).translationY(-dp(30).toFloat()).setDuration(dur(220))
@@ -7219,12 +7243,17 @@ class MainActivity : Activity() {
         spotlightOn = spot
         fun lp(v: View, h: Int, w: Float) { (v.layoutParams as LinearLayout.LayoutParams).let { it.height = h; it.weight = w; v.layoutParams = it } }
         if (spot) {
-            lp(spotTop, 0, 1f); lp(spotBottom, 0, 1.25f); lp(spotCard, LinearLayout.LayoutParams.WRAP_CONTENT, 0f)
+            lp(spotTop, 0, 1f); lp(spotBottom, 0, 1.25f); lp(spotWrap, LinearLayout.LayoutParams.WRAP_CONTENT, 0f)
+            (spotCard.layoutParams as FrameLayout.LayoutParams).let {
+                it.height = FrameLayout.LayoutParams.WRAP_CONTENT; it.topMargin = dp(14); it.marginEnd = dp(14); it.marginStart = dp(4); spotCard.layoutParams = it }
+            spotClose.visibility = View.VISIBLE; searchCancel.visibility = View.GONE
             lp(searchResultsView, LinearLayout.LayoutParams.WRAP_CONTENT, 0f)
-            spotCard.background = Glass.panel(this, 30f)
+            // A deep frosted card, so Home doesn't show through the field and logos.
+            spotCard.background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(0xEB2C2C2F.toInt(), 0xF0161618.toInt())).apply {
+                cornerRadius = dp(30).toFloat(); setStroke(maxOf(1, dp(1)), 0x38FFFFFF) }
             spotCard.setPadding(dp(14), dp(14), dp(14), dp(14))
             spotCard.elevation = dp(18).toFloat()
-            searchOverlay.setBackgroundColor(0x40000000)
+            searchOverlay.setBackgroundColor(0x80000000.toInt())
             searchCancel.text = "✕"; searchCancel.textSize = 18f
             searchCancel.contentDescription = "Close Search"
             searchField.background = GradientDrawable().apply { cornerRadius = dp(22).toFloat(); setColor(0x33FFFFFF); setStroke(maxOf(1, dp(1) / 2), 0x40FFFFFF) }
@@ -7240,7 +7269,11 @@ class MainActivity : Activity() {
             }
             searchOverlay.post { fitSpotlight() }
         } else {
-            lp(spotTop, 0, 0f); lp(spotBottom, 0, 0f); lp(spotCard, 0, 1f)
+            lp(spotTop, 0, 0f); lp(spotBottom, 0, 0f); lp(spotWrap, 0, 1f)
+            (spotCard.layoutParams as FrameLayout.LayoutParams).let {
+                it.height = FrameLayout.LayoutParams.MATCH_PARENT; it.topMargin = 0; it.marginEnd = 0; it.marginStart = 0; spotCard.layoutParams = it }
+            spotClose.visibility = View.GONE; searchCancel.visibility = View.VISIBLE
+            spotWrap.scaleX = 1f; spotWrap.scaleY = 1f; spotWrap.translationY = 0f
             lp(searchResultsView, 0, 1f)
             searchResultsView.maxH = 0
             spotCard.background = null; spotCard.setPadding(0, 0, 0, 0); spotCard.elevation = 0f

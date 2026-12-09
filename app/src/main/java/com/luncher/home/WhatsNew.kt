@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        273 to listOf(
+            "Spotlight Search: Home's apps, widgets and dock now fade almost away and blur behind the card (even with the Blur setting off), under a darker backdrop. The card is a deeper frosted glass, so Home no longer shows through it",
+            "A round ✕ now floats just off the card's top-right corner and pops in with a little bounce. Tap it, tap outside the card, or press Back to close",
+            "Logo Bar fix: the highlight and the glowing halo now grow in fully behind the chosen app, instead of freezing as a thin sliver"
+        ),
         272 to listOf(
             "Spotlight's recent apps are now a Logo Bar: just each app's logo in a dark rounded bar, with its name underneath. A soft glass highlight and a glowing halo mark the chosen app",
             "Slide your finger across the bar and the highlight glides from app to app on a spring, with a light tick on each. Lift to open, hold for the app's menu. When Search opens, the bar settles in and the logos pop in one after another",
