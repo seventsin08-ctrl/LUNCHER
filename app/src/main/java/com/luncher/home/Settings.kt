@@ -558,6 +558,18 @@ class Settings(ctx: Context) {
     var searchDrag: Boolean
         get() = p.getBoolean("s_search_drag", true)
         set(v) = put("s_search_drag", v)
+    /** Spotlight: an upward swipe on Home opens Search (a downward drag on the header closes it). */
+    var searchSwipeUp: Boolean
+        get() = p.getBoolean("s_search_swipe_up", false)
+        set(v) = put("s_search_swipe_up", v)
+    /** Search: a clear (⊗) button inside the field once you type. */
+    var searchClear: Boolean
+        get() = p.getBoolean("s_search_clear", true)
+        set(v) = put("s_search_clear", v)
+    /** Search key: open the site / exact or only match, else search the web (off: first result). */
+    var searchSmartGo: Boolean
+        get() = p.getBoolean("s_search_smart_go", true)
+        set(v) = put("s_search_smart_go", v)
     /** Spotlight: open the keyboard as soon as Search opens (off: only when the field is tapped). */
     var searchKeyboardNow: Boolean
         get() = p.getBoolean("s_search_kb_now", false)

@@ -587,6 +587,7 @@ class MainActivity : Activity() {
                     return true
                 }
                 if (dy < -dp(80) && velocityY < -700) {
+                    if (settings.spotlightSearch && settings.searchSwipeUp && !overlayOpen() && !editMode) { openSearch(); return true }
                     if (settings.swipeUp == "library") {
                         onSwipeUp(); return true
                     }
@@ -2930,14 +2931,14 @@ class MainActivity : Activity() {
             // 44 dp touch target around a 34 dp button.
             background = android.graphics.drawable.InsetDrawable(GradientDrawable().apply {
                 shape = GradientDrawable.OVAL; setColor(0xF2323235.toInt()); setStroke(maxOf(1, dp(1)), 0x4DFFFFFF)
-            }, dp(5))
+            }, dp(7))
             elevation = dp(24).toFloat()
             contentDescription = "Close Search"
             visibility = View.GONE
             setOnClickListener { closeSearch() }
             setOnTouchListener(pressEffect(this, 0.86f))
         }
-        spotWrap.addView(spotClose, FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END))
+        spotWrap.addView(spotClose, FrameLayout.LayoutParams(dp(48), dp(48), Gravity.TOP or Gravity.END))
         spotTop = View(this); spotBottom = View(this)
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -2952,9 +2953,20 @@ class MainActivity : Activity() {
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_search, 0, 0, 0)
             compoundDrawablePadding = dp(8)
             isSingleLine = true
-            imeOptions = EditorInfo.IME_ACTION_GO
+            imeOptions = EditorInfo.IME_ACTION_SEARCH
         }
         row.addView(searchField, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
+        // Clear: empties the field where it is and keeps typing (48 dp target).
+        searchClearBtn = TextView(this).apply {
+            text = "⊗"; setTextColor(0xCCFFFFFF.toInt()); textSize = 20f; gravity = Gravity.CENTER
+            contentDescription = "Clear search"
+            visibility = View.GONE
+            setOnClickListener {
+                searchField.setText("")
+                searchField.requestFocus(); searchField.setSelection(0)
+            }
+        }
+        row.addView(searchClearBtn, LinearLayout.LayoutParams(dp(48), dp(48)).apply { marginStart = -dp(48) })
         val cancel = TextView(this).apply {
             searchCancel = this
             text = "Cancel"
@@ -3021,7 +3033,11 @@ class MainActivity : Activity() {
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
             visibility = View.GONE
-            setOnClickListener { searchWeb(searchField.text.toString()) }
+            setOnClickListener {
+                val q = searchField.text.toString()
+                val site = SearchActions.webTarget(q)
+                if (site != null) openSite(site) else searchWeb(q)
+            }
         }
         spotCard.addView(webRow, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply {
             bottomMargin = dp(8)
@@ -3069,12 +3085,27 @@ class MainActivity : Activity() {
         }
         root.addView(searchOverlay, FrameLayout.LayoutParams(MATCH_PARENT, MATCH_PARENT))
 
-        searchField.addTextChangedListener(afterTextChanged = { filterSearch(it?.toString().orEmpty()) })
+        searchField.addTextChangedListener(afterTextChanged = {
+            val t = it?.toString().orEmpty()
+            searchClearBtn.visibility = if (settings.searchClear && t.isNotEmpty()) View.VISIBLE else View.GONE
+            searchField.setPadding(searchField.paddingLeft, searchField.paddingTop,
+                if (searchClearBtn.visibility == View.VISIBLE) dp(48) else dp(16), searchField.paddingBottom)
+            filterSearch(t)
+        })
         searchField.setOnEditorActionListener { _, _, _ ->
             val q = searchField.text.toString().trim().lowercase()
             if (q.contains("timer") || q == "tim") {
                 closeSearch(false)
                 showTimerPopup()
+                return@setOnEditorActionListener true
+            }
+            if (settings.searchSmartGo) {
+                when (val go = SearchActions.goAction(searchField.text.toString(), searchResults.map { it.label })) {
+                    is SearchActions.Go.App -> searchResults.getOrNull(go.index)?.let { launch(it, searchField) }
+                    is SearchActions.Go.Site -> openSite(go.url)
+                    is SearchActions.Go.Web -> searchWeb(go.query)
+                    SearchActions.Go.None -> {}
+                }
                 return@setOnEditorActionListener true
             }
             val first = searchResults.firstOrNull()
@@ -7101,6 +7132,7 @@ class MainActivity : Activity() {
     private var revealAnim: ValueAnimator? = null
     private var spotCascaded = false
     private lateinit var searchRow: View
+    private lateinit var searchClearBtn: TextView
     private lateinit var spotBadges: HorizontalScrollView
     private lateinit var spotBadgeRow: LinearLayout
     private var cardOrderSpot: Boolean? = null
@@ -7252,14 +7284,21 @@ class MainActivity : Activity() {
                 val shown = searchOverlay.visibility == View.VISIBLE && spotlightOn
                 if (shown) {
                     sdEither = revealAnim?.isRunning == true
-                    if (!sdEither && (inside(searchResultsView, ev) || inside(spotBar, ev) || inside(spotRecents, ev) || inside(spotBadges, ev))) return false
+                    // Closing drags start on the card's header (badges + field) or outside the card; the
+                    // results and app tiles keep their own scrolling and sliding.
+                    val header = inside(searchRow, ev) || inside(spotBadges, ev) || !inside(spotCard, ev)
+                    if (!sdEither && !header) return false
+                    if (inside(searchResultsView, ev)) return false
                     sdOpening = false
                 } else {
-                    if (settings.swipeDown != "search" || overlayOpen() || editMode || drag != null || widgetDrag != null) return false
+                    val wants = if (settings.searchSwipeUp) true else settings.swipeDown == "search"
+                    if (!wants || overlayOpen() || editMode || drag != null || widgetDrag != null) return false
                     if (::island.isInitialized && island.hit(ev.rawX, ev.rawY)) return false
                     if (SmartStackView.touching) return false
                     if (pages.getOrNull(pager.currentItem) is Page.Library) return false
-                    if (settings.ios("nc") && ev.rawY < root.height * 0.22f) return false
+                    if (!settings.searchSwipeUp && settings.ios("nc") && ev.rawY < root.height * 0.22f) return false
+                    // Upward: leave the system's bottom gesture strip alone.
+                    if (settings.searchSwipeUp && ev.rawY > root.height - insetBottom - dp(24)) return false
                     sdOpening = true; sdEither = false
                 }
                 sdState = 1; sdX = ev.rawX; sdY = ev.rawY
@@ -7273,7 +7312,8 @@ class MainActivity : Activity() {
                     val dx = ev.rawX - sdX; val dy = ev.rawY - sdY
                     if (hypot(dx, dy) < android.view.ViewConfiguration.get(this).scaledTouchSlop) return false
                     val vertical = abs(dy) > abs(dx) * 1.3f
-                    val ok = vertical && (sdEither || (sdOpening && dy > 0) || (!sdOpening && dy < 0))
+                    val sy = sdSign() * dy   // > 0 = towards open
+                    val ok = vertical && (sdEither || (sdOpening && sy > 0) || (!sdOpening && sy < 0))
                     if (!ok) { sdState = 0; sdVt?.recycle(); sdVt = null; return false }
                     // Locked to the vertical axis: from here the finger drives Search.
                     sdState = 2; sdLockY = ev.rawY
@@ -7282,10 +7322,10 @@ class MainActivity : Activity() {
                     super.dispatchTouchEvent(cancel); cancel.recycle()
                     revealAnim?.cancel()
                     if (searchOverlay.visibility != View.VISIBLE || !spotlightOn) { prepareSpotlight(); applyReveal(0f) }
-                    else { markSearching(true); if (dy < 0) hideSearchKeyboard() }
+                    else { markSearching(true); if (sy < 0) hideSearchKeyboard() }
                     sdStartP = searchP
                 }
-                applyReveal(SearchReveal.progress(sdStartP, (ev.rawY - sdLockY) / resources.displayMetrics.density))
+                applyReveal(SearchReveal.progress(sdStartP, sdSign() * (ev.rawY - sdLockY) / resources.displayMetrics.density))
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -7294,16 +7334,19 @@ class MainActivity : Activity() {
                 if (was != 2) { vt?.recycle(); return false }
                 val d = resources.displayMetrics.density
                 vt?.addMovement(ev); vt?.computeCurrentVelocity(1000)
-                val vy = (vt?.yVelocity ?: 0f) / d
+                val vy = sdSign() * (vt?.yVelocity ?: 0f) / d
                 vt?.recycle()
                 val target = if (ev.actionMasked == MotionEvent.ACTION_CANCEL) (if (searchP >= SearchReveal.OPEN_AT) 1f else 0f)
-                    else SearchReveal.settleTarget(searchP, vy, (ev.rawY - sdLockY) / d)
+                    else SearchReveal.settleTarget(searchP, vy, sdSign() * (ev.rawY - sdLockY) / d)
                 if (target >= 1f) { markSearching(true); settleSearch(1f) } else closeSearch()
                 return true
             }
         }
         return sdState == 2
     }
+
+    /** +1 when a downward swipe opens Search, −1 when Swipe Up Opens Search is on. */
+    private fun sdSign() = if (settings.searchSwipeUp) -1f else 1f
 
     /** Apps with notifications right now, as small logos with counts (needs notification access). */
     private fun refreshSpotBadges() {
@@ -7482,7 +7525,9 @@ class MainActivity : Activity() {
         mainHandler.removeCallbacks(extrasTask)
         mainHandler.postDelayed(extrasTask, 90)
         if (query.isNotEmpty() && math == null) {
-            webRow.text = "Search the web for “$query”"
+            val site = SearchActions.webTarget(query)
+            webRow.text = if (site != null) "Open $query" else "Search the web for “$query”"
+            webRow.contentDescription = if (site != null) "Open website $query" else "Search the web for $query"
             webRow.visibility = View.VISIBLE
         } else {
             webRow.visibility = View.GONE
@@ -7602,7 +7647,16 @@ class MainActivity : Activity() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }.isSuccess
-        if (ok) closeSearch(animate = false)
+        if (ok) closeSearch(animate = false) else toast("No app can search the web")
+    }
+
+    /** Opens a typed website in the phone's browser; if nothing can open it, Search stays as it is. */
+    private fun openSite(url: String) {
+        val ok = runCatching {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        }.isSuccess
+        if (ok) closeSearch(animate = false) else toast("No app can open this link")
     }
 
     private fun imm() = getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager

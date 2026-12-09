@@ -58,8 +58,11 @@ class SpotlightRecents(ctx: Context) : HorizontalScrollView(ctx) {
         isHorizontalScrollBarEnabled = false
         overScrollMode = OVER_SCROLL_NEVER
         clipToPadding = false
+        isFillViewport = true
         setPadding(dp(2), dp(4), dp(2), dp(2))
-        addView(row, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        // Three equal tiles across the card; a missing app leaves its slot empty so the others never move.
+        row.weightSum = SpotlightRules.RECENTS.toFloat()
+        addView(row, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     val hasApps get() = row.childCount > 0
@@ -68,7 +71,7 @@ class SpotlightRecents(ctx: Context) : HorizontalScrollView(ctx) {
         row.removeAllViews()
         scrollTo(0, 0)
         visibility = if (apps.isEmpty()) GONE else VISIBLE
-        for ((i, a) in apps.withIndex()) {
+        for ((i, a) in apps.take(SpotlightRules.RECENTS).withIndex()) {
             val card = FrameLayout(context).apply {
                 val base = tone(a.icon)
                 background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
@@ -92,7 +95,7 @@ class SpotlightRecents(ctx: Context) : HorizontalScrollView(ctx) {
                 leftMargin = dp(10); rightMargin = dp(10); topMargin = dp(8) })
             card.addView(ImageView(context).apply { setImageBitmap(a.icon); elevation = 4 * d },
                 FrameLayout.LayoutParams(dp(34), dp(34), Gravity.BOTTOM or Gravity.START).apply { leftMargin = dp(8); bottomMargin = dp(8) })
-            row.addView(card, LinearLayout.LayoutParams(dp(132), dp(96)).apply { if (i > 0) leftMargin = dp(10) })
+            row.addView(card, LinearLayout.LayoutParams(0, dp(96), 1f).apply { if (i > 0) leftMargin = dp(10) })
         }
     }
 
@@ -345,5 +348,45 @@ object SearchReveal {
     fun settleMs(from: Float, to: Float): Long {
         val d = kotlin.math.abs(to - from).coerceIn(0f, 1f)
         return if (to >= from) (140f + 100f * d).toLong() else (180f + 40f * d).toLong()
+    }
+}
+
+/**
+ * What the keyboard's Search key and the web row do with a query (Ultimate Launcher fix brief):
+ * a website address opens that site; otherwise an app whose name matches exactly, or the only matching
+ * app, opens; anything else becomes a web search. Pure logic, so it is unit-tested.
+ */
+object SearchActions {
+    sealed class Go {
+        object None : Go()
+        data class App(val index: Int) : Go()
+        data class Site(val url: String) : Go()
+        data class Web(val query: String) : Go()
+    }
+
+    private val HOST = Regex("^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z]{2,24}(?::\\d{1,5})?(?:[/?#].*)?$", RegexOption.IGNORE_CASE)
+
+    /** A web address for [q] — "https://…", "http://…" or a bare domain like "example.com/path" — else null. */
+    fun webTarget(q: String): String? {
+        val t = q.trim()
+        if (t.isEmpty() || t.any { it.isWhitespace() }) return null
+        val lower = t.lowercase()
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            val rest = t.substringAfter("://")
+            return if (rest.isNotEmpty() && HOST.matches(rest)) t else null
+        }
+        if (lower.contains("://")) return null
+        return if (HOST.matches(t)) "https://$t" else null
+    }
+
+    /** [labels] are the matching apps' names, best match first. */
+    fun goAction(q: String, labels: List<String>): Go {
+        val t = q.trim()
+        if (t.isEmpty()) return Go.None
+        webTarget(t)?.let { return Go.Site(it) }
+        val exact = labels.indexOfFirst { it.trim().equals(t, ignoreCase = true) }
+        if (exact >= 0) return Go.App(exact)
+        if (labels.size == 1) return Go.App(0)
+        return Go.Web(t)
     }
 }

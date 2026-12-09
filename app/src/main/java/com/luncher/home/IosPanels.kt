@@ -1048,7 +1048,9 @@ object AppLock {
         if (Build.VERSION.SDK_INT >= 30) b.setAllowedAuthenticators(
             android.hardware.biometrics.BiometricManager.Authenticators.BIOMETRIC_WEAK or
                 android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
-        else @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        else if (Build.VERSION.SDK_INT >= 29) @Suppress("DEPRECATION") b.setDeviceCredentialAllowed(true)
+        // Android 9 has no screen-lock fallback in the prompt (that call crashed there): it needs a Cancel button.
+        else b.setNegativeButton("Cancel", act.mainExecutor) { _, _ -> }
         val prompt = runCatching { b.build() }.getOrElse { onPass(); return }
         runCatching {
             prompt.authenticate(android.os.CancellationSignal(), act.mainExecutor,

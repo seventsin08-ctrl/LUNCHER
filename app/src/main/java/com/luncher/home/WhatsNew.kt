@@ -21,6 +21,16 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        275 to listOf(
+            "Search: optional Swipe Up Opens Search — the card follows your thumb upward; drag its top down to close",
+            "Closing drags only start on the card's top (badges + field) or outside it — the results always scroll",
+            "Smart Search Key: a typed website (example.com) opens the site; an exact or only matching app opens; otherwise web search",
+            "The web row says “Open example.com” for addresses; if nothing can open it you get a message and Search stays",
+            "Clear button (⊗) inside the field: empties it in place and keeps typing",
+            "Recent-app cards are three equal tiles across the card; fewer apps keep their places",
+            "Close button is a 48 dp target",
+            "Fixes from Android lint: App Lock no longer crashes on Android 9; Screen Time access is detected on Android 8–9",
+        ),
         274 to listOf(
             "Search follows your finger: swipe down and Home fades and dims while the card rises with you. Let go past halfway (or flick) and it settles open, otherwise it settles back. Swipe up on the card to close. Every open, close and reversal is the same smooth motion from wherever it is",
             "The field now stays put: typing, clearing, results arriving and the keyboard opening no longer move it. Only the results area grows or shrinks, and new rows fade in while existing ones keep their place",

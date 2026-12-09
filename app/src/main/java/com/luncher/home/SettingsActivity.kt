@@ -483,7 +483,12 @@ class SettingsActivity : Activity() {
             toggle(iosExtra, "Spotlight Pop-Up", "Search opens as a floating glass card, with your last 3 apps underneath, while Home fades and dims behind it. " +
                 "The field stays in place when you type or the keyboard opens. Off: the classic full-screen Search", s.spotlightSearch) { s.spotlightSearch = it }
             toggle(iosExtra, "Swipe Follows Finger", "Spotlight opens as you swipe down: Home fades and the card rises with your finger. " +
-                "Let go past halfway (or flick) to open, otherwise it settles back. Swipe up on the card to close", s.searchDrag) { s.searchDrag = it }
+                "Let go past halfway (or flick) to open, otherwise it settles back. Swipe back on the card's top to close", s.searchDrag) { s.searchDrag = it }
+            toggle(iosExtra, "Swipe Up Opens Search", "Search follows an upward swipe on Home instead of a downward one; drag the card's " +
+                "top (badges and field) down to close. Takes the place of Swipe Up › App Library while on", s.searchSwipeUp) { s.searchSwipeUp = it }
+            toggle(iosExtra, "Clear Button", "A ⊗ inside the search field once you type: clears the text and keeps typing", s.searchClear) { s.searchClear = it }
+            toggle(iosExtra, "Smart Search Key", "The keyboard's Search key opens a website you typed (e.g. example.com), an app whose name matches " +
+                "exactly or the only matching app — otherwise it searches the web. Off: it opens the first result", s.searchSmartGo) { s.searchSmartGo = it }
             toggle(iosExtra, "Keyboard Opens Right Away", "Off: the keyboard waits until you tap the field, so you see your recent apps first", s.searchKeyboardNow) { s.searchKeyboardNow = it }
             toggle(iosExtra, "Notification Badges", "Apps with notifications, as logos with counts, above the field (needs notification access)", s.spotlightBadges) { s.spotlightBadges = it }
             segment(iosExtra, "Spotlight Recent Apps", listOf("bar" to "Logo Bar", "cards" to "Cards"), s.spotlightRecentsStyle) { s.spotlightRecentsStyle = it }
