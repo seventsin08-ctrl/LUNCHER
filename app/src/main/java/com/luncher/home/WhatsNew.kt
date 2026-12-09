@@ -21,6 +21,11 @@ import kotlin.math.roundToInt
 object WhatsNew {
     /** Launcher number → what changed in it. */
     val notes: Map<Int, List<String>> = linkedMapOf(
+        271 to listOf(
+            "Spotlight Search: swipe down and Search pops up as a floating glass card in the middle of the screen while Home fades and blurs behind it. Type freely, and the card glides up out of the keyboard's way",
+            "Under the field are your last 4 apps as cards you can slide sideways. Start typing and the results take their place. Tap outside the card or ✕ to close",
+            "Settings › iPhone Features › Search · Focus · Extras › Spotlight Pop-Up (off brings back the classic full-screen Search)"
+        ),
         270 to listOf(
             "ODIN'S VAULT now plays your real glass-orb clip in the orb. It's silent and loops seamlessly, a soft light brightens as you type, and it speeds up while your code is checked. When the code is right it blooms, then carries on over Home and dissolves",
             "You can switch it: Settings › ODIN'S VAULT › Appearance › Orb Style: Real Clip, Glass Swirl, Numerals or Off. Orb Animation keeps it still, and Opening Animation turns off the finish"

@@ -546,6 +546,10 @@ class Settings(ctx: Context) {
     var appleMotion: Boolean
         get() = p.getBoolean("s_apple_motion", true)
         set(v) = put("s_apple_motion", v)
+    /** Search opens as a floating Spotlight card in the middle (off: the classic full-screen Search). */
+    var spotlightSearch: Boolean
+        get() = p.getBoolean("s_spotlight", true)
+        set(v) = put("s_spotlight", v)
     /** Search: results glide in one after another when Search opens. */
     var searchCascade: Boolean
         get() = p.getBoolean("s_search_cascade", true)
